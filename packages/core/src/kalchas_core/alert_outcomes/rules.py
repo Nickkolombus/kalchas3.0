@@ -39,6 +39,14 @@ ALERT_NAME_HINTS: Final[tuple[tuple[str, int], ...]] = (
 )
 
 
+MARKET_GOAL: Final = "goal"
+"""Settles on a goal (the window, team and half rules below)."""
+MARKET_AVOID_DEFEAT: Final = "avoid_defeat"
+"""Settles at full time on the result: lands when the alerted team draws or
+wins (a lay of the other side wins). The goal window fields do not apply."""
+MARKETS: Final = (MARKET_GOAL, MARKET_AVOID_DEFEAT)
+
+
 @dataclass(frozen=True, slots=True)
 class StrategyRule:
     """One row of confirmation criteria."""
@@ -51,6 +59,7 @@ class StrategyRule:
     team_specific: bool = False
     enabled: bool = True
     expire_at_half_end: bool = False
+    market: str = MARKET_GOAL
 
 
 # Hardcoded fallback when no strategy name matches anything. Not team-specific.
@@ -71,7 +80,9 @@ DEFAULT_RULES: Final[tuple[StrategyRule, ...]] = (
     StrategyRule(2, "InPlay Pressure", 20, 2, False, False),
     StrategyRule(3, "Form Bar", 20, 2, False, False, enabled=False),
     StrategyRule(4, "Δ(5min)", 20, 2, False, False),
+    StrategyRule(6, "PI1", 15, 2, False, True, enabled=False),
     StrategyRule(7, "K-Score", 20, 2, False, True),
+    StrategyRule(8, "Comeback", 999, 0, True, True, market=MARKET_AVOID_DEFEAT),
     StrategyRule(9, "Team Form", 20, 2, False, False),
     StrategyRule(10, "H2H Insights", 20, 2, False, False),
 )

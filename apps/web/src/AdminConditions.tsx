@@ -8,6 +8,8 @@ export type ExtraCondition = {
   right_value: number;
   multiplier: number;
   enabled: boolean;
+  /** Added after the × on a metric right side: opponent SOT × 1 + 2. */
+  offset?: number;
 };
 
 export type ConditionCatalog = {
@@ -26,6 +28,7 @@ const EMPTY: ExtraCondition = {
   right_value: 50,
   multiplier: 1,
   enabled: true,
+  offset: 0,
 };
 
 function Select({
@@ -78,7 +81,8 @@ export function AdminConditions({
       <h2>Extra conditions</h2>
       <p className="admin-hint">
         AND with this strategy&apos;s own Fire gate. Homemade trailing: triggering
-        Goals &gt; opponent Goals, or triggering CRN &gt; opponent CRN × 3.
+        Goals &gt; opponent Goals, or triggering CRN &gt; opponent CRN × 3. A metric
+        on the right takes × then +: triggering SOT ≥ opponent SOT × 1 + 2.
         Favourite and underdog use kickoff odds. Live odds use the full-time 1X2
         fetched in the last 3 minutes - no extra API call. With no fresh line
         the row fails.
@@ -161,6 +165,15 @@ export function AdminConditions({
                     onChange={(event) =>
                       patch(index, { multiplier: Number(event.target.value) })
                     }
+                  />
+                </label>
+                <label className="admin-cond-field">
+                  <span>+</span>
+                  <input
+                    type="number"
+                    step="any"
+                    value={row.offset ?? 0}
+                    onChange={(event) => patch(index, { offset: Number(event.target.value) })}
                   />
                 </label>
               </div>

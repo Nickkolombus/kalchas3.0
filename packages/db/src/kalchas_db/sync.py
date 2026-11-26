@@ -17,7 +17,7 @@ INSERT_PENDING = text(
         home_team, away_team, payload, delivery_status
     ) VALUES (
         :match_id, :strategy_slot, :strategy_key, :team, :value, :minute, :score,
-        :home_team, :away_team, CAST(:payload AS jsonb), 'pending'
+        :home_team, :away_team, CAST(:payload AS jsonb), :delivery_status
     )
     RETURNING id
     """
@@ -42,6 +42,12 @@ def sync_engine(dsn: str) -> Engine:
     return _engine
 
 
+def delivery_status_for(alert: dict[str, Any]) -> str:
+    """'pending' for the bot to send; 'silent' when the strategy's alerts are
+    recorded only (``post_alerts`` off): results and the board, no channels."""
+    return "silent" if alert.get("post") is False else "pending"
+
+
 def insert_pending_sync(dsn: str, alert: dict[str, Any]) -> int:
     eng = sync_engine(dsn)
     with eng.begin() as conn:
@@ -58,6 +64,7 @@ def insert_pending_sync(dsn: str, alert: dict[str, Any]) -> int:
                 "home_team": alert.get("home"),
                 "away_team": alert.get("away"),
                 "payload": json.dumps(alert),
+                "delivery_status": delivery_status_for(alert),
             },
         ).one()
         return int(row[0])

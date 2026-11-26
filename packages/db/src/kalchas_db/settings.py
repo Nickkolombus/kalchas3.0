@@ -15,7 +15,9 @@ KEY_BY_SLOT: dict[int, str] = {
     2: "pressure_index",
     3: "delta_goal",
     4: "delta_5min",
+    6: "pi1",
     7: "kscore",
+    8: "comeback",
 }
 SLOT_BY_KEY: dict[str, int] = {key: slot for slot, key in KEY_BY_SLOT.items()}
 
@@ -86,6 +88,18 @@ def list_config_history(
     return [dict(r) for r in rows]
 
 
+# Settings added after fingerprints existed. At their defaults they change
+# nothing, so they stay out of the hash and existing configs keep their version.
+_NEW_RULE_DEFAULTS: dict[str, Any] = {"market": "goal", "post_alerts": True}
+_NEW_CONDITION_DEFAULTS: dict[str, Any] = {"offset": 0.0}
+
+
+def _without_defaults(row: Any, defaults: dict[str, Any]) -> Any:
+    if not isinstance(row, dict):
+        return row
+    return {k: v for k, v in row.items() if not (k in defaults and v == defaults[k])}
+
+
 def config_fingerprints(bundle: dict[str, Any]) -> dict[int, str]:
     """Short per-slot hash of the stored config a strategy fires under.
 
@@ -101,8 +115,11 @@ def config_fingerprints(bundle: dict[str, Any]) -> dict[int, str]:
     for slot, key in KEY_BY_SLOT.items():
         snapshot = {
             "threshold": thresholds.get(slot),
-            "rule": rules.get(slot),
-            "conditions": conditions.get(slot) or [],
+            "rule": _without_defaults(rules.get(slot), _NEW_RULE_DEFAULTS),
+            "conditions": [
+                _without_defaults(row, _NEW_CONDITION_DEFAULTS)
+                for row in conditions.get(slot) or []
+            ],
             "weights": weights.get(key) or {},
         }
         raw = json.dumps(snapshot, sort_keys=True, default=str)
@@ -168,7 +185,7 @@ LIST_RULES = text(
     SELECT strategy_slot, strategy_name, success_window_minutes,
            expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
            cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
-           max_fire_minute, max_fire_minute_1h, once_per_half
+           max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts
     FROM strategy_rules
     ORDER BY strategy_slot
     """
@@ -179,7 +196,7 @@ GET_RULE_FOR_UPDATE = text(
     SELECT strategy_slot, strategy_name, success_window_minutes,
            expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
            cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
-           max_fire_minute, max_fire_minute_1h, once_per_half
+           max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts
     FROM strategy_rules
     WHERE strategy_slot = :slot
     FOR UPDATE
@@ -200,12 +217,14 @@ UPDATE_RULE = text(
         max_fire_minute = :max_fire_minute,
         max_fire_minute_1h = :max_fire_minute_1h,
         once_per_half = :once_per_half,
+        market = :market,
+        post_alerts = :post_alerts,
         updated_at = NOW()
     WHERE strategy_slot = :slot
     RETURNING strategy_slot, strategy_name, success_window_minutes,
               expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
               cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
-              max_fire_minute, max_fire_minute_1h, once_per_half
+              max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts
     """
 )
 
@@ -318,6 +337,13 @@ def list_admin_rules(dsn: str) -> list[dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
+def _market(raw: Any) -> str:
+    from kalchas_core.alert_outcomes import MARKET_GOAL, MARKETS
+
+    value = str(raw or MARKET_GOAL)
+    return value if value in MARKETS else MARKET_GOAL
+
+
 def update_admin_rule(dsn: str, slot: int, fields: dict[str, Any]) -> dict[str, Any] | None:
     payload = {
         "slot": int(slot),
@@ -340,6 +366,8 @@ def update_admin_rule(dsn: str, slot: int, fields: dict[str, Any]) -> dict[str, 
             None if fields.get("max_fire_minute_1h") is None else int(fields["max_fire_minute_1h"])
         ),
         "once_per_half": bool(fields.get("once_per_half")),
+        "market": _market(fields.get("market")),
+        "post_alerts": bool(fields.get("post_alerts", True)),
     }
     eng = sync_engine(dsn)
     with eng.begin() as conn:
@@ -574,7 +602,8 @@ def upsert_saved_preset(
 LIST_CONDITIONS = text(
     """
     SELECT id, strategy_slot, enabled, left_scope, left_metric, operator,
-           right_kind, right_scope, right_metric, right_value, multiplier, sort_order
+           right_kind, right_scope, right_metric, right_value, multiplier,
+           right_offset, sort_order
     FROM strategy_conditions
     ORDER BY strategy_slot, sort_order, id
     """
@@ -591,11 +620,13 @@ INSERT_CONDITION = text(
     """
     INSERT INTO strategy_conditions (
         strategy_slot, enabled, left_scope, left_metric, operator,
-        right_kind, right_scope, right_metric, right_value, multiplier, sort_order
+        right_kind, right_scope, right_metric, right_value, multiplier,
+        right_offset, sort_order
     )
     VALUES (
         :slot, :enabled, :left_scope, :left_metric, :operator,
-        :right_kind, :right_scope, :right_metric, :right_value, :multiplier, :sort_order
+        :right_kind, :right_scope, :right_metric, :right_value, :multiplier,
+        :right_offset, :sort_order
     )
     """
 )
@@ -604,7 +635,8 @@ INSERT_CONDITION = text(
 LIST_SLOT_CONDITIONS = text(
     """
     SELECT id, strategy_slot, enabled, left_scope, left_metric, operator,
-           right_kind, right_scope, right_metric, right_value, multiplier, sort_order
+           right_kind, right_scope, right_metric, right_value, multiplier,
+           right_offset, sort_order
     FROM strategy_conditions
     WHERE strategy_slot = :slot
     ORDER BY sort_order, id
@@ -623,6 +655,7 @@ def _condition_out(row: Any) -> dict[str, Any]:
         "right_value": float(row["right_value"] or 0),
         "multiplier": float(row["multiplier"] or 1),
         "enabled": bool(row["enabled"]),
+        "offset": float(row.get("right_offset") or 0),
     }
 
 
@@ -668,6 +701,7 @@ def replace_strategy_conditions(
                     "right_metric": row.get("right_metric"),
                     "right_value": float(row.get("right_value") or 0),
                     "multiplier": float(row.get("multiplier") or 1),
+                    "right_offset": float(row.get("offset") or 0),
                     "sort_order": index,
                 },
             )

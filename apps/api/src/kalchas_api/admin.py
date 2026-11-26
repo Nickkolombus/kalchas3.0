@@ -51,6 +51,8 @@ class ThresholdIn(BaseModel):
     max_fire_minute_1h: int | None = Field(default=None, ge=1, le=60)
     once_per_half: bool | None = None
     """None keeps the stored setting."""
+    post_alerts: bool | None = None
+    """False records alerts without posting them. None keeps the stored setting."""
 
 
 class ThresholdsPut(BaseModel):
@@ -65,6 +67,8 @@ class RuleIn(BaseModel):
     team_specific: bool
     expire_at_half_end: bool = False
     enabled: bool = True
+    market: str | None = Field(default=None, pattern="^(goal|avoid_defeat)$")
+    """What alerts settle on. None keeps the stored setting."""
 
 
 class RulesPut(BaseModel):
@@ -247,6 +251,10 @@ def admin_config(request: Request) -> dict[str, Any]:
                     else None
                 ),
                 "once_per_half": bool((row or {}).get("once_per_half")),
+                "market": str(
+                    (row or {}).get("market") or (fallback.market if fallback else "goal")
+                ),
+                "post_alerts": bool((row or {}).get("post_alerts", True)),
                 "weights": weights.describe(key),
                 "presets": list(BUILTIN_PRESETS.get(key, {}).keys()),
                 "saved_presets": list_saved_names.get(key, []),
@@ -311,6 +319,13 @@ def put_thresholds(request: Request, body: ThresholdsPut) -> dict[str, bool]:
                     if item.once_per_half is None
                     else item.once_per_half
                 ),
+                "market": (current or {}).get("market")
+                or (fallback.market if fallback else "goal"),
+                "post_alerts": (
+                    bool((current or {}).get("post_alerts", True))
+                    if item.post_alerts is None
+                    else item.post_alerts
+                ),
             },
         )
     upsert_thresholds(dsn, values)
@@ -344,6 +359,8 @@ def put_rules(request: Request, body: RulesPut) -> dict[str, bool]:
                 "max_fire_minute": current.get("max_fire_minute"),
                 "max_fire_minute_1h": current.get("max_fire_minute_1h"),
                 "once_per_half": bool(current.get("once_per_half")),
+                "market": item.market or current.get("market") or "goal",
+                "post_alerts": bool(current.get("post_alerts", True)),
             },
         )
         if updated is None:

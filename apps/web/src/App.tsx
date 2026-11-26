@@ -28,6 +28,7 @@ import {
 } from "./WatchlistPicks";
 import { logVisitEvent, visitorId } from "./visit";
 import { MatchOverlay } from "./MatchPanel";
+import { ComebackTag, type ComebackMark } from "./ComebackTag";
 import { ContactLink, SiteFooter } from "./ContactForm";
 import { GoalAlertToggle } from "./GoalAlertToggle";
 import { useGoalAlerts } from "./goalAlerts";
@@ -108,6 +109,8 @@ export type LiveMatch = {
   statless?: boolean;
   last_5min?: WindowBlock | null;
   last_10min?: WindowBlock | null;
+  /** Comeback alert on this match: the ↺ tag on the trailing favourite. */
+  comeback?: ComebackMark | null;
 };
 
 type RecentAlert = {
@@ -1069,6 +1072,13 @@ function TeamStack({
           ) : null}
           {run?.side === "home" ? <UnderdogMark run={run} /> : null}
           <PickTag matchId={match.match_id} score={match.score} minute={match.minute} side="home" />
+          <ComebackTag
+            mark={match.comeback}
+            side="home"
+            score={match.score}
+            homeTeam={match.home_team}
+            awayTeam={match.away_team}
+          />
           <FirstHalfTag
             matchId={match.match_id}
             score={match.score}
@@ -1091,6 +1101,13 @@ function TeamStack({
           ) : null}
           {run?.side === "away" ? <UnderdogMark run={run} /> : null}
           <PickTag matchId={match.match_id} score={match.score} minute={match.minute} side="away" />
+          <ComebackTag
+            mark={match.comeback}
+            side="away"
+            score={match.score}
+            homeTeam={match.home_team}
+            awayTeam={match.away_team}
+          />
         </div>
       </div>
     </HoverTip>

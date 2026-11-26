@@ -7,9 +7,15 @@ import os
 import time
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from typing import Any
 
 from kalchas_core.alert_factors import compact_board, sweet_spot_flag
-from kalchas_core.alert_outcomes import AlertOutcomeEvaluator, evaluator_from_rule_rows
+from kalchas_core.alert_outcomes import (
+    MARKET_AVOID_DEFEAT,
+    MARKET_GOAL,
+    AlertOutcomeEvaluator,
+    evaluator_from_rule_rows,
+)
 from kalchas_core.chance import chance_record, scoring_chance
 from kalchas_core.cooldown import (
     DEFAULT_BASE_COOLDOWN,
@@ -188,6 +194,10 @@ class Scanner:
     # Per-slot fingerprint of the stored admin config; stamped on alert payloads.
     config_versions: dict[int, str] = field(default_factory=dict)
     sweet_spot: SweetSpotWindows = field(default_factory=SweetSpotWindows)
+    markets: dict[int, str] = field(default_factory=lambda: {8: MARKET_AVOID_DEFEAT})
+    """slot -> what its alerts settle on (`strategy_rules.market`); goal if absent."""
+    silent_slots: frozenset[int] = frozenset({8})
+    """Slots whose alerts are recorded but not posted (`post_alerts` off)."""
     _cycles: int = 0
     _tuning_at: float = 0.0
     _cooldown_seeded: bool = False
@@ -778,6 +788,7 @@ class Scanner:
                 continue
             pending.append((cand, team, decision))
         board = None
+        pi1_reading: dict[str, Any] = {}
         goal_odds = None
         if pending:
             goal_odds = self._live_goal_odds(
@@ -786,29 +797,32 @@ class Scanner:
                 away_goals=match.away_score,
                 first_half=first_half,
             )
-            board = compact_board(
-                board_snapshot(
-                    timeline,
-                    home_goals=match.home_score,
-                    away_goals=match.away_score,
-                    weights=self.weights,
-                    thresholds=self.thresholds,
-                    league_id=match.league_id,
-                    league_name=match.league_name or None,
-                    country_name=match.country_name or None,
-                    home_team_form=self._team_form_for(match.home_team_id),
-                    away_team_form=self._team_form_for(match.away_team_id),
-                    home_odds=home_odds,
-                    away_odds=away_odds,
-                    live_home_odds=live_home,
-                    live_away_odds=live_away,
-                    yellow_cards=yellow,
-                    red_cards=red,
-                    conditions=self.conditions,
-                    draw_odds=draw_odds,
-                    first_half=first_half,
-                )
+            raw_board = board_snapshot(
+                timeline,
+                home_goals=match.home_score,
+                away_goals=match.away_score,
+                weights=self.weights,
+                thresholds=self.thresholds,
+                league_id=match.league_id,
+                league_name=match.league_name or None,
+                country_name=match.country_name or None,
+                home_team_form=self._team_form_for(match.home_team_id),
+                away_team_form=self._team_form_for(match.away_team_id),
+                home_odds=home_odds,
+                away_odds=away_odds,
+                live_home_odds=live_home,
+                live_away_odds=live_away,
+                yellow_cards=yellow,
+                red_cards=red,
+                conditions=self.conditions,
+                draw_odds=draw_odds,
+                first_half=first_half,
             )
+            board = compact_board(raw_board)
+            pi1_teams = (raw_board.get("strategy_status") or {}).get("pi1", {}).get("teams") or {}
+            pi1_reading = {
+                side: (pi1_teams.get(side) or {}).get("value") for side in ("home", "away")
+            }
         emitted: list[dict] = []
         for cand, team, decision in pending:
             detail = cand.detail or {}
@@ -847,14 +861,35 @@ class Scanner:
             }
             if goal_odds:
                 payload["live_goal_odds"] = goal_odds
-            over_bet = over_bets_for_alert(
-                score=payload["score"],
-                first_half=first_half,
-                goal_odds=goal_odds,
-                first_half_mode=self.over_first_half_mode,
-            )
-            if over_bet:
-                payload["over_bet"] = over_bet
+            market = self.markets.get(cand.strategy_slot, MARKET_GOAL)
+            payload["market"] = market
+            if cand.strategy_slot in self.silent_slots:
+                payload["post"] = False
+            if pi1_reading:
+                payload["pi1"] = pi1_reading
+            if market == MARKET_GOAL:
+                over_bet = over_bets_for_alert(
+                    score=payload["score"],
+                    first_half=first_half,
+                    goal_odds=goal_odds,
+                    first_half_mode=self.over_first_half_mode,
+                )
+                if over_bet:
+                    payload["over_bet"] = over_bet
+            if cand.strategy_key == "comeback" and cand.side is not None:
+                own_live, other_live = (
+                    (live_home, live_away) if cand.side.value == "home" else (live_away, live_home)
+                )
+                own_ko, other_ko = (
+                    (home_odds, away_odds) if cand.side.value == "home" else (away_odds, home_odds)
+                )
+                payload["comeback"] = {
+                    "avoid_defeat_chance": detail.get("avoid_defeat_chance"),
+                    "favourite_kickoff": own_ko,
+                    "leader_kickoff": other_ko,
+                    "favourite_live": own_live,
+                    "leader_live": other_live,
+                }
             if cand.strategy_key == "delta_goal":
                 payload["form_bar"] = detail
             if cand.side is not None:
@@ -967,9 +1002,21 @@ class Scanner:
             if enabled:
                 self.config.slots = enabled
             self._outcome_evaluator = evaluator_from_rule_rows(bundle.get("rules") or [])
+            self.markets = {
+                int(row["strategy_slot"]): str(row.get("market") or MARKET_GOAL)
+                for row in bundle.get("rules") or []
+            }
+            self.silent_slots = frozenset(
+                int(row["strategy_slot"])
+                for row in bundle.get("rules") or []
+                if row.get("post_alerts") is False
+            )
             rules: dict[int, CooldownRules] = {}
             for row in bundle.get("rules") or []:
                 slot = int(row["strategy_slot"])
+                # A result-market alert's moment is usually just after a goal,
+                # and it is not the same bet as a goal strategy's alert.
+                on_result = str(row.get("market") or MARKET_GOAL) == MARKET_AVOID_DEFEAT
                 bypass = row.get("cooldown_bypass_delta")
                 if slot == 4 and bypass is not None and float(bypass) <= 1.0:
                     bypass = None
@@ -993,6 +1040,8 @@ class Scanner:
                         else None
                     ),
                     once_per_half=bool(row.get("once_per_half")),
+                    mute_after_goal=not on_result,
+                    team_stack=not on_result,
                 )
             if rules:
                 self.cooldown.rules = rules

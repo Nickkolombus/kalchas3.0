@@ -17,7 +17,14 @@ from kalchas_core.alert_outcomes.evaluator import (
     GoalEvent,
     current_half_has_ended,
 )
-from kalchas_core.alert_outcomes.rules import DEFAULT_RULES, FALLBACK_RULE, StrategyRule
+from kalchas_core.alert_outcomes.rules import (
+    DEFAULT_RULES,
+    FALLBACK_RULE,
+    MARKET_AVOID_DEFEAT,
+    MARKET_GOAL,
+    MARKETS,
+    StrategyRule,
+)
 from kalchas_core.alert_outcomes.score import parse_score
 from kalchas_core.alert_outcomes.states import AlertState, OutcomeDecision
 from kalchas_core.match_status import FINISHED_STATUS_CODES, MatchPhase, infer_phase
@@ -32,6 +39,8 @@ KIND_NO_GOAL = "no_goal"
 KIND_COUNTER = "counter_scored"
 KIND_TOO_LATE = "too_late"
 KIND_HALF_ENDED = "half_ended"
+KIND_DEFEATED = "defeated"
+"""Avoid-defeat market: the alerted team lost."""
 
 # Frozen feed: wall time moved, match clock did not.
 # A missing board row is a coverage gap until this same wall age; then it is gone.
@@ -56,7 +65,9 @@ _SLOT_BY_KEY: dict[str, int] = {
     "delta_goal": 3,
     "delta_5min": 4,
     "npei": 5,
+    "pi1": 6,
     "kscore": 7,
+    "comeback": 8,
 }
 
 
@@ -103,10 +114,16 @@ def evaluator_from_rule_rows(
             team_specific=bool(row["team_specific"]),
             enabled=bool(row["enabled"]),
             expire_at_half_end=bool(row.get("expire_at_half_end")),
+            market=_market(row.get("market")),
         )
         for row in rows
     )
     return AlertOutcomeEvaluator(rules=rules or DEFAULT_RULES)
+
+
+def _market(raw: Any) -> str:
+    value = str(raw or MARKET_GOAL)
+    return value if value in MARKETS else MARKET_GOAL
 
 
 def _is_break(status_short: str | None) -> bool:
@@ -225,6 +242,16 @@ def score_public_signal(
     start_score = alert_score or "0-0"
     live_score = current_score or start_score
     team = (trigger_team or "").lower() or None
+
+    if rule.market == MARKET_AVOID_DEFEAT:
+        return _avoid_defeat_signal(
+            team=team,
+            live_score=live_score,
+            status_short=status_short,
+            goals=goals,
+            alert_minute=alert_minute,
+            current_minute=current_minute,
+        )
 
     post_alert = sorted(
         (
@@ -521,3 +548,36 @@ def _opponent_goal(
         return None, None
     latest = max(opp_events, key=lambda g: g.minute)
     return opp, latest.minute
+
+
+def _avoid_defeat_signal(
+    *,
+    team: str | None,
+    live_score: str,
+    status_short: str | None,
+    goals: Sequence[GoalEvent],
+    alert_minute: int,
+    current_minute: int | None,
+) -> PublicSignal:
+    """Result market: open until full time, then the alerted team's result.
+
+    Settles on the final score the feed reports. A match that goes to extra
+    time is read after it, so a cup tie can differ from a 90-minute lay.
+    """
+    if not match_is_terminal(status_short) or team not in ("home", "away"):
+        return PublicSignal(PUBLIC_MONITORING, KIND_MONITORING)
+    home, away = parse_score(live_score)
+    own, other = (home, away) if team == "home" else (away, home)
+    opp = "away" if team == "home" else "home"
+    after = [
+        g
+        for g in goals
+        if _goal_is_after_alert(int(g.minute), alert_minute, status_short, current_minute)
+    ]
+    if own >= other:
+        mine = [g for g in after if (g.side or "").lower() == team]
+        last = max((int(g.minute) for g in mine), default=None)
+        return PublicSignal(PUBLIC_CONFIRMED, KIND_CONFIRMED, scoring_side=team, goal_minute=last)
+    theirs = [g for g in after if (g.side or "").lower() == opp]
+    last = max((int(g.minute) for g in theirs), default=None)
+    return PublicSignal(PUBLIC_EXPIRED, KIND_DEFEATED, opponent_side=opp, goal_minute=last)

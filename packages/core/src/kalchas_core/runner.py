@@ -20,9 +20,11 @@ from kalchas_core.match import MatchTimeline, Side
 from kalchas_core.npei import compute_npei
 from kalchas_core.odds import fresh_live_line
 from kalchas_core.strategies import (
+    comeback,
     delta_5min,
     delta_goal,
     kscore,
+    pi1,
     pressure_index,
     rule_of_three,
 )
@@ -36,8 +38,15 @@ DEFAULT_THRESHOLDS: dict[int, float] = {
     2: 75.0,  # Pressure Index
     3: 1.0,  # Form Bar: goals behind expected pace
     4: 7.0,  # Delta 5min
+    6: 68.0,  # PI1 (InPlayScanner pressure); alerts start switched off
     7: 60.0,  # K-Score
+    8: 0.0,  # Comeback: minimum % chance the favourite avoids defeat
 }
+
+BOARD_HIDDEN_KEYS: frozenset[str] = frozenset({"pi1", "comeback"})
+"""Strategy cells computed for admin preview and alert payloads but kept off the
+public board: they never count towards a match being "hot", and the API drops
+them from the board and match panel. Comeback shows on the board as a tag."""
 
 # 2.2 also gated Rule of Three on a minimum shot count before it could fire at
 # all (`strategy_001_rule_of_three/triggers.json`'s `min_shots_on_target`),
@@ -126,6 +135,7 @@ def _condition_match(
     red_cards: Any,
     draw_odds: float | None = None,
     first_half: bool | None = None,
+    p1: Any = None,
 ) -> ConditionMatch:
     snap = timeline.current
     yellow = _card_pair(yellow_cards)
@@ -153,6 +163,7 @@ def _condition_match(
             "delta_goal": dg.team(side).gap if dg is not None else None,
             "npei": float(npei_snap.team(side).score) if npei_snap is not None else 0.0,
             "kscore": float(ks.team(side).score) if ks is not None else 0.0,
+            "pi1": float(p1.team(side).value) if p1 is not None else None,
             "shots_on_target": float(team.shots_on_target) if team is not None else 0.0,
             "shots_off_target": float(team.shots_off_target) if team is not None else 0.0,
             "attacks": float(team.attacks) if team is not None else 0.0,
@@ -266,6 +277,7 @@ def evaluate_match(
     ro3 = None
     dg = None
     ks = None
+    p1 = None
 
     if 1 in slots:
         home_profile = _shot_profile(timeline, Side.HOME)
@@ -367,7 +379,48 @@ def evaluate_match(
                 )
             )
 
+    if 6 in slots:
+        p1 = pi1.evaluate(timeline, weights=w)
+        if p1 is not None:
+            for side in (Side.HOME, Side.AWAY):
+                reading = p1.team(side)
+                if _clears_fire(reading.value, th[6]):
+                    candidates.append(
+                        AlertCandidate(
+                            6,
+                            "pi1",
+                            side,
+                            float(reading.value),
+                            {"pi1": reading.value, "shots": reading.shots},
+                        )
+                    )
+
+    if 8 in slots:
+        cb = comeback.evaluate(
+            minute=minute,
+            home_goals=home_goals,
+            away_goals=away_goals,
+            home_odds=home_odds,
+            draw_odds=draw_odds,
+            away_odds=away_odds,
+            first_half=first_half,
+            weights=w,
+        )
+        if cb.triggering_team is not None and _clears_fire(cb.trigger_value, th[8]):
+            side = cb.triggering_team
+            candidates.append(
+                AlertCandidate(
+                    8,
+                    "comeback",
+                    side,
+                    cb.trigger_value,
+                    {"avoid_defeat_chance": cb.chance},
+                )
+            )
+
     if candidates and any(_slot_rows(conditions, cand.strategy_slot) for cand in candidates):
+        if p1 is None:
+            p1 = pi1.evaluate(timeline, weights=w)
         if npei_snap is None:
             npei_snap = compute_npei(timeline, weights=w)
         if pi is None:
@@ -422,6 +475,7 @@ def evaluate_match(
             red_cards=red_cards,
             draw_odds=draw_odds,
             first_half=first_half,
+            p1=p1,
         )
         candidates = [
             cand
@@ -498,6 +552,17 @@ def board_snapshot(
         threshold=th[3],
     )
     npei_snap = compute_npei(timeline, weights=w)
+    p1 = pi1.evaluate(timeline, weights=w)
+    cb = comeback.evaluate(
+        minute=minute,
+        home_goals=home_goals,
+        away_goals=away_goals,
+        home_odds=home_odds,
+        draw_odds=draw_odds,
+        away_odds=away_odds,
+        first_half=first_half,
+        weights=w,
+    )
 
     ks = _kindex(
         timeline,
@@ -531,6 +596,7 @@ def board_snapshot(
             red_cards=red_cards,
             draw_odds=draw_odds,
             first_half=first_half,
+            p1=p1,
         )
 
     def _fired(slot: int, side: Side, native: bool) -> bool:
@@ -642,10 +708,38 @@ def board_snapshot(
             "threshold": th[7],
             "match": ks.match_score,
         },
+        "pi1": {
+            "teams": {
+                side.value: _team_cell(
+                    p1.team(side).value if p1 else 0.0,
+                    triggered=_fired(6, side, bool(p1 and p1.team(side).value >= th[6])),
+                    digits=0,
+                )
+                for side in (Side.HOME, Side.AWAY)
+            },
+            "threshold": th[6],
+        },
+        "comeback": {
+            "teams": {
+                side.value: _team_cell(
+                    cb.team_value(side),
+                    triggered=_fired(
+                        8,
+                        side,
+                        cb.triggering_team is side and cb.trigger_value >= th[8],
+                    ),
+                    digits=0,
+                )
+                for side in (Side.HOME, Side.AWAY)
+            },
+            "threshold": th[8],
+        },
     }
 
     active: list[str] = []
     for key, block in strategy_status.items():
+        if key in BOARD_HIDDEN_KEYS:
+            continue
         teams = block.get("teams") or {}
         if any((teams.get(side) or {}).get("triggered") for side in ("home", "away")):
             active.append(key)

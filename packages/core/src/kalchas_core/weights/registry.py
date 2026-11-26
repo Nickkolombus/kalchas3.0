@@ -154,6 +154,41 @@ STRATEGY_INFO: Mapping[str, StrategyInfo] = MappingProxyType(
                 "start moves it. Fitted on match history: K 40-50 scored 43%."
             ),
         ),
+        "pi1": StrategyInfo(
+            slot="6",
+            name="PI1 (InPlayScanner pressure)",
+            short="PI1",
+            equation=(
+                "PI1 = shots in the last 10' x shot_points + possession % x possession_points\n"
+                "shots = on + off target (off target already includes blocked)"
+            ),
+            blurb=(
+                "InPlayScanner's PI 1, so a BFbot rule like 'PI1 >= 68' means the same "
+                "here. Every shot in the last 10 minutes adds the same amount (unlike "
+                "Δ10′, which square-roots), plus the match possession so far. Not on the "
+                "board. Alerts start switched off; any strategy can use it as an extra "
+                "condition (metric PI1)."
+            ),
+        ),
+        "comeback": StrategyInfo(
+            slot="8",
+            name="Comeback ↺",
+            short="↺",
+            equation=(
+                "Gate: the kickoff favourite (price <= max_favourite_odds) is exactly 1 goal down\n"
+                "Value = the favourite's chance to avoid defeat from here, %\n"
+                "        (kickoff prices x goals still to come x score tilt)\n"
+                "Settles at full time: a draw or better for the favourite lands"
+            ),
+            blurb=(
+                "Lay-the-leader, from the BFbot 'Away to comeback' rule: a short-priced "
+                "favourite one goal down and dominating. How it must be playing (shots on "
+                "target, dangerous attacks, possession, PI1) and the leader's live price "
+                "are the extra conditions below. It settles on the result: it lands when "
+                "the favourite draws or wins. Shows on the board as a ↺ tag only, and its "
+                "alerts stay off the channels until 'Post alerts' is on."
+            ),
+        ),
     }
 )
 
@@ -465,6 +500,38 @@ REGISTRY: Mapping[str, tuple[WeightSpec, ...]] = MappingProxyType(
                 "Cap on the shooting multiplier.",
             ),
         ),
+        "pi1": _specs(
+            WeightSpec(
+                "shot_points",
+                "Points per shot",
+                10.0,
+                1.0,
+                30.0,
+                0.5,
+                "Each shot (on or off target) in the last 10 minutes. InPlayScanner uses 10.",
+            ),
+            WeightSpec(
+                "possession_points",
+                "Points per possession %",
+                0.2,
+                0.0,
+                1.0,
+                0.01,
+                "Times the match possession so far. InPlayScanner uses 0.2 (possession / 5).",
+            ),
+        ),
+        "comeback": _specs(
+            WeightSpec(
+                "max_favourite_odds",
+                "Favourite's kickoff price, at most",
+                1.73,
+                1.01,
+                3.0,
+                0.01,
+                "The trailing team must have been priced this or shorter at kickoff, "
+                "and shorter than the other side. BFbot's rule uses 1.73.",
+            ),
+        ),
     }
 )
 
@@ -526,6 +593,12 @@ BUILTIN_PRESETS: Mapping[str, Mapping[str, Mapping[str, float]]] = MappingProxyT
         },
         "kscore": {
             "Fitted (default)": {},
+        },
+        "pi1": {
+            "InPlayScanner (default)": {},
+        },
+        "comeback": {
+            "BFbot (default)": {},
         },
     }
 )

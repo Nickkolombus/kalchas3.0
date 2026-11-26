@@ -58,6 +58,12 @@ class CooldownRules:
     once_per_half: bool = False
     """At most one alert per team (or per match) in each half; the cooldown and
     its bypass no longer matter once it has fired in this half."""
+    mute_after_goal: bool = True
+    """Stay quiet for a few minutes after any goal. Off for strategies settled
+    on the result (Comeback), whose moment usually comes right after a goal."""
+    team_stack: bool = True
+    """Take part in "one speaking turn per team": wait for, and hold, the turn.
+    Off for strategies on another market, which neither wait nor block."""
 
     @staticmethod
     def for_slot(strategy_slot: int) -> CooldownRules:
@@ -190,6 +196,11 @@ class CooldownBook:
             self.rules[strategy_slot] = CooldownRules.for_slot(strategy_slot)
         return self.rules[strategy_slot]
 
+    def _stacks(self, strategy_slot: int) -> bool:
+        if strategy_slot in self.team_stack_exempt:
+            return False
+        return self.rules_for(strategy_slot).team_stack
+
     def _team_stack_block(
         self,
         match_id: str,
@@ -200,7 +211,7 @@ class CooldownBook:
         """One speaking turn per team; exempt slots neither wait nor hold one."""
         if not team or self.team_stack_minutes <= 0:
             return None
-        if strategy_slot in self.team_stack_exempt:
+        if not self._stacks(strategy_slot):
             return None
         for state in self._state.values():
             if state.match_id != match_id:
@@ -209,7 +220,7 @@ class CooldownBook:
                 continue
             if state.strategy_slot == strategy_slot:
                 continue
-            if state.strategy_slot in self.team_stack_exempt:
+            if not self._stacks(state.strategy_slot):
                 continue
             waited = current_minute - state.last_alert_minute
             if 0 <= waited < self.team_stack_minutes:
@@ -247,13 +258,17 @@ class CooldownBook:
             last_goal=last_goal,
             current_minute=current_minute,
         )
-        if lg is not None and (current_minute - lg) < self.goal_cooldown_minutes:
+        rules = self.rules_for(strategy_slot)
+        if (
+            rules.mute_after_goal
+            and lg is not None
+            and (current_minute - lg) < self.goal_cooldown_minutes
+        ):
             return CooldownDecision.block(
                 f"TSLG mute: last goal at {lg}' ({current_minute - lg}m ago)",
                 "TSLG_GLOBAL_MUTE",
             )
 
-        rules = self.rules_for(strategy_slot)
         if rules.mute_on_red_card and team and red_cards:
             if int(red_cards.get(team, 0) or 0) > 0:
                 return CooldownDecision.block(

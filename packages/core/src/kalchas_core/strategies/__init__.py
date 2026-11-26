@@ -6,17 +6,21 @@ themselves, and never mutate their inputs.
 """
 
 from kalchas_core.strategies import (
+    comeback,
     delta_5min,
     delta_goal,
     kscore,
+    pi1,
     pressure_index,
     rule_of_three,
 )
 
 __all__ = [
+    "comeback",
     "delta_5min",
     "delta_goal",
     "kscore",
+    "pi1",
     "pressure_index",
     "rule_of_three",
 ]

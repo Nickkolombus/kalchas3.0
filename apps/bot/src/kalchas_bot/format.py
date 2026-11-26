@@ -23,6 +23,8 @@ ALERT_NAMES: dict[str, str] = {
     "delta_goal": "Form Bar",
     "npei": "Efficiency",
     "kscore": "K-Score",
+    "pi1": "PI1 pressure",
+    "comeback": "Comeback",
 }
 
 # Joint posts: strategies listed in this order, and the first one (the lead)
@@ -33,6 +35,8 @@ STRATEGY_ORDER: tuple[str, ...] = (
     "delta_goal",
     "rule_of_three",
     "kscore",
+    "pi1",
+    "comeback",
     "npei",
 )
 
@@ -52,6 +56,8 @@ ALERT_CEILING: dict[str, tuple[float | None, int, str]] = {
     "delta_goal": (None, 1, ""),
     "npei": (100.0, 0, ""),
     "kscore": (100.0, 0, ""),
+    "pi1": (None, 0, ""),
+    "comeback": (100.0, 0, "%"),
 }
 
 

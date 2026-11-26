@@ -88,6 +88,7 @@ def outcome_snapshot(
             "scoring_side": signal.scoring_side,
             "success_window_minutes": rule.success_window_minutes,
             "infinite_ttl": rule.infinite_ttl,
+            "market": rule.market,
             "status_short": status_short,
             "team": alert.get("team"),
             "league": payload.get("league"),

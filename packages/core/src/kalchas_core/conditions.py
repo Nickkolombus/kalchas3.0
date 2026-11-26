@@ -35,6 +35,8 @@ CONDITION_METRICS: tuple[tuple[str, str], ...] = (
     ("pressure_index", "Δ10′"),
     ("delta_goal", "F Bar"),
     ("kscore", "K Index"),
+    # InPlayScanner's PI 1 over the last 10' (kalchas_core.strategies.pi1).
+    ("pi1", "PI1"),
     ("shots_on_target", "SOT"),
     ("shots_off_target", "SOFF"),
     ("attacks", "ATT"),
@@ -81,6 +83,9 @@ class ExtraCondition:
     right_value: float
     multiplier: float
     enabled: bool = True
+    offset: float = 0.0
+    """Added after the multiplier on a metric right side: opponent SOT x 1 + 2.
+    Ignored on a number right side, which is just `right_value`."""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -93,6 +98,7 @@ class ExtraCondition:
             "right_value": self.right_value,
             "multiplier": self.multiplier,
             "enabled": self.enabled,
+            "offset": self.offset,
         }
 
 
@@ -158,6 +164,12 @@ def extra_condition_from_row(raw: Mapping[str, Any]) -> ExtraCondition | None:
         multiplier = 1.0
     if multiplier != multiplier:
         multiplier = 1.0
+    try:
+        offset = float(raw.get("offset", 0) or 0)
+    except (TypeError, ValueError):
+        offset = 0.0
+    if offset != offset:
+        offset = 0.0
     return ExtraCondition(
         left_scope=left_scope,
         left_metric=left_metric,
@@ -168,6 +180,7 @@ def extra_condition_from_row(raw: Mapping[str, Any]) -> ExtraCondition | None:
         right_value=right_value,
         multiplier=multiplier,
         enabled=bool(raw.get("enabled", True)),
+        offset=offset,
     )
 
 
@@ -241,6 +254,7 @@ def _row_passes(row: ExtraCondition, match: ConditionMatch, side: Side) -> bool:
             right_value=row.right_value,
             multiplier=row.multiplier,
             enabled=True,
+            offset=row.offset,
         )
         return _row_passes(as_trigger, match, Side.HOME) or _row_passes(
             as_trigger, match, Side.AWAY
@@ -256,6 +270,7 @@ def _row_passes(row: ExtraCondition, match: ConditionMatch, side: Side) -> bool:
             right_value=row.right_value,
             multiplier=row.multiplier,
             enabled=True,
+            offset=row.offset,
         )
         return _row_passes(as_trigger, match, Side.HOME) and _row_passes(
             as_trigger, match, Side.AWAY
@@ -270,7 +285,7 @@ def _rhs(row: ExtraCondition, match: ConditionMatch, side: Side) -> float | None
         value = _operand(row.right_scope, row.right_metric, match, side)
         if value is None:
             return None
-        return value * row.multiplier
+        return value * row.multiplier + row.offset
     return row.right_value * row.multiplier
 
 

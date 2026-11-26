@@ -286,6 +286,51 @@ def scoring_chance(
     )
 
 
+def avoid_defeat_chance(
+    side: Side,
+    *,
+    minute: int,
+    home_goals: int,
+    away_goals: int,
+    home_odds: object,
+    draw_odds: object,
+    away_odds: object,
+    first_half: bool | None = None,
+) -> float | None:
+    """Chance that `side` ends the match level or ahead, as a fraction of 1.
+
+    Both teams' remaining goals are Poisson, from the kickoff prices, the share
+    of a match's goals still to come, and each side's score tilt. No uplift:
+    this is what the price and the clock say. Checked on 176 finished matches
+    where a kickoff favourite was one goal down (19-26 Nov 2026): it said 49%
+    would avoid defeat, 47% did. None without usable kickoff prices.
+    """
+    rates = goal_rates(home_odds, draw_odds, away_odds)
+    if rates is None:
+        return None
+    share = remaining_goal_share(minute, first_half=first_half)
+    own_goals, other_goals = (
+        (home_goals, away_goals)
+        if side is Side.HOME
+        else (
+            away_goals,
+            home_goals,
+        )
+    )
+    own_rate, other_rate = (rates[0], rates[1]) if side is Side.HOME else (rates[1], rates[0])
+    lead = int(own_goals) - int(other_goals)
+    own = _poisson(own_rate * share * score_tilt(lead))
+    other = _poisson(other_rate * share * score_tilt(-lead))
+    # Ends level or ahead: own extra goals - other extra goals >= -lead.
+    total = 0.0
+    for own_extra, own_p in enumerate(own):
+        allowed = own_extra + lead
+        if allowed < 0:
+            continue
+        total += own_p * sum(other[: allowed + 1])
+    return min(1.0, max(0.0, total))
+
+
 def chance_record(chance: ScoringChance | None) -> dict[str, float] | None:
     """The shape stamped on an alert payload under ``chance``."""
     if chance is None:

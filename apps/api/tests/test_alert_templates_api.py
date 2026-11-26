@@ -117,6 +117,8 @@ def test_load_shows_built_in_until_saved(client: TestClient, store: FakeStore) -
         "delta_goal",
         "rule_of_three",
         "kscore",
+        "pi1",
+        "comeback",
     ]
     assert any(tag["name"] == "home" for tag in body["tags"])
     # Two alerts on minute 30 are one joint post, led by the 5-minute strategy.

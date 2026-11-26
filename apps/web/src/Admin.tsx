@@ -36,6 +36,8 @@ type StrategyConfig = {
   max_fire_minute: number | null;
   max_fire_minute_1h: number | null;
   once_per_half: boolean;
+  post_alerts: boolean;
+  market: "goal" | "avoid_defeat";
   enabled: boolean;
   success_window_minutes: number;
   expiration_buffer_minutes: number;
@@ -107,6 +109,8 @@ const SETTING_FIELDS = [
   "max_fire_minute",
   "max_fire_minute_1h",
   "once_per_half",
+  "post_alerts",
+  "market",
   "enabled",
   "success_window_minutes",
   "expiration_buffer_minutes",
@@ -336,6 +340,7 @@ export function AdminApp() {
             max_fire_minute: row.max_fire_minute,
             max_fire_minute_1h: row.max_fire_minute_1h,
             once_per_half: row.once_per_half,
+            post_alerts: row.post_alerts,
             enabled: row.enabled,
           })),
         }),
@@ -350,6 +355,7 @@ export function AdminApp() {
             infinite_ttl: row.infinite_ttl,
             team_specific: row.team_specific,
             expire_at_half_end: row.expire_at_half_end,
+            market: row.market,
             enabled: row.enabled,
           })),
         }),
@@ -918,6 +924,14 @@ function StrategiesPage({
                 />
                 Only once per team per half (cooldown and bypass then don’t matter)
               </label>
+              <label className={`kit-toggle ${changed("post_alerts") ? "is-dirty" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={c.post_alerts !== false}
+                  onChange={(e) => onPatch(c.slot, { post_alerts: e.target.checked })}
+                />
+                Post alerts to Telegram, Discord and X (off: results and board only)
+              </label>
             </div>
           </section>
 
@@ -925,6 +939,23 @@ function StrategiesPage({
             <h3>How it settles</h3>
             <p>How an alert moves from Open to Hit or Miss.</p>
             <div className="adm-fields">
+              <Field
+                label="Settles on"
+                help={
+                  c.market === "avoid_defeat"
+                    ? "Full time: a draw or win for the alerted team is a hit. The goal settings below don’t apply."
+                    : "A goal, by the window and toggles below"
+                }
+                changed={changed("market")}
+              >
+                <select
+                  value={c.market || "goal"}
+                  onChange={(e) => onPatch(c.slot, { market: e.target.value as StrategyConfig["market"] })}
+                >
+                  <option value="goal">A goal</option>
+                  <option value="avoid_defeat">Team avoids defeat (full time)</option>
+                </select>
+              </Field>
               <Field label="Success window (min)" help="A goal inside this counts as a hit" changed={changed("success_window_minutes")}>
                 <input
                   type="number"

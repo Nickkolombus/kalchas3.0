@@ -4,11 +4,22 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from kalchas_api.app import app
 from kalchas_api.runtime import BoardTuning
 from kalchas_core.runner import DEFAULT_THRESHOLDS
 from kalchas_core.weights import WeightSet
+
+
+@pytest.fixture(autouse=True)
+def _no_comeback_lookup(monkeypatch) -> None:
+    """No database here: the board's ↺ lookup finds nothing unless a test says so."""
+    import kalchas_db.alerts
+
+    monkeypatch.setattr(
+        kalchas_db.alerts, "list_strategy_alerts_for_matches_sync", lambda dsn, key, ids: []
+    )
 
 
 def _stub_tuning(monkeypatch) -> None:
@@ -406,6 +417,11 @@ def _stub_live(
     monkeypatch.setattr(kalchas_db.matches, "get_match_sync", lambda dsn, mid: None)
     monkeypatch.setattr(kalchas_db.matches, "get_matches_sync", lambda dsn, ids: {})
     monkeypatch.setattr(kalchas_db.alerts, "list_recent_alerts_sync", lambda dsn: alerts)
+    monkeypatch.setattr(
+        kalchas_db.alerts,
+        "list_strategy_alerts_for_matches_sync",
+        lambda dsn, key, ids: [a for a in alerts if a.get("strategy_key") == key],
+    )
     monkeypatch.setattr(kalchas_db.rules, "list_strategy_rules", lambda dsn: [])
 
 
@@ -934,3 +950,59 @@ def test_patch_team_specific_requires_admin() -> None:
     client = TestClient(app)
     res = client.patch("/api/strategy-rules/2", json={"team_specific": True})
     assert res.status_code in {401, 503}
+
+
+def test_comeback_shows_as_a_mark_on_its_row_not_in_the_alert_strip(monkeypatch) -> None:
+    comeback_alert = {
+        "id": 21,
+        "match_id": "m9",
+        "strategy_key": "comeback",
+        "strategy_slot": 8,
+        "team": "away",
+        "value": 20.4,
+        "minute": 87,
+        "score": "2-1",
+        "home_team": "Borac",
+        "away_team": "Atalanta",
+        "delivery_status": "silent",
+        "created_at": datetime.now(UTC),
+        "payload": {"comeback": {"favourite_kickoff": 1.44, "leader_live": 1.62}},
+    }
+    _stub_live(
+        monkeypatch,
+        match={
+            "match_id": "m9",
+            "home_team": "Borac",
+            "away_team": "Atalanta",
+            "minute": 88,
+            "home_score": 2,
+            "away_score": 1,
+            "league_name": "Conference League",
+            "status_short": "2H",
+            "home_team_id": 1,
+            "away_team_id": 2,
+            "home_stats": {},
+            "away_stats": {},
+        },
+        events=[],
+        alerts=[comeback_alert],
+    )
+    body = TestClient(app).get("/api/live").json()
+    assert body["recent_alerts"] == []
+    mark = body["matches"][0]["comeback"]
+    assert mark == {
+        "side": "away",
+        "minute": 87,
+        "score": "2-1",
+        "chance": 20.4,
+        "favourite_kickoff": 1.44,
+        "leader_live": 1.62,
+    }
+
+
+def test_pi1_and_comeback_cells_stay_off_public_rows() -> None:
+    from kalchas_api.app import _strategy_blocks
+
+    cell = {"teams": {"home": {"value": 1}, "away": {"value": 2}}, "threshold": 1}
+    blocks = _strategy_blocks({"kscore": cell, "pi1": cell, "comeback": cell})
+    assert list(blocks) == ["kscore"]

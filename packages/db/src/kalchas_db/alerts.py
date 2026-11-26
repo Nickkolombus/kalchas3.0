@@ -9,7 +9,7 @@ from typing import Any
 import asyncpg
 from sqlalchemy import text
 
-from kalchas_db.sync import sync_engine
+from kalchas_db.sync import delivery_status_for, sync_engine
 
 # Result state for stats and the admin log. A counter-scored alert is stored
 # as 'Expired' (that is what the Telegram reply keys on) but it is a void, not
@@ -22,7 +22,7 @@ INSERT INTO alerts (
     match_id, strategy_slot, strategy_key, team, value, minute, score,
     home_team, away_team, payload, delivery_status
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, 'pending'
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11
 )
 RETURNING id
 """
@@ -61,6 +61,7 @@ LIST_RECENT = text(
     SELECT id, match_id, strategy_slot, strategy_key, team, value, minute,
            score, home_team, away_team, payload, delivery_status, created_at
     FROM alerts
+    WHERE delivery_status IS DISTINCT FROM 'silent'
     ORDER BY created_at DESC
     LIMIT :limit
     """
@@ -113,7 +114,7 @@ FROM alerts a
 WHERE o.alert_id = a.id
   AND o.telegram_delivery_status = 'pending'
   AND (
-    a.delivery_status = 'failed'
+    a.delivery_status IN ('failed', 'silent')
     OR (a.delivery_status = 'sent' AND a.telegram_message_id IS NULL)
   )
 """
@@ -227,6 +228,7 @@ async def insert_pending(conn: asyncpg.Connection, alert: dict[str, Any]) -> int
         alert.get("home"),
         alert.get("away"),
         json.dumps(alert),
+        delivery_status_for(alert),
     )
     if row is None:
         raise RuntimeError("INSERT INTO alerts returned no row")
@@ -353,6 +355,35 @@ def list_recent_alerts_sync(dsn: str, limit: int = 20) -> list[dict[str, Any]]:
     eng = sync_engine(dsn)
     with eng.connect() as conn:
         rows = conn.execute(LIST_RECENT, {"limit": int(limit)}).mappings().all()
+    return [dict(row) for row in rows]
+
+
+LIST_STRATEGY_ALERTS_FOR_MATCHES = text(
+    """
+    SELECT id, match_id, team, value, minute, score, payload, created_at
+    FROM alerts
+    WHERE strategy_key = :strategy_key AND match_id = ANY(:match_ids)
+    ORDER BY created_at
+    """
+)
+
+
+def list_strategy_alerts_for_matches_sync(
+    dsn: str, strategy_key: str, match_ids: list[str]
+) -> list[dict[str, Any]]:
+    """One strategy's alerts on these matches, oldest first (board tags)."""
+    if not match_ids:
+        return []
+    eng = sync_engine(dsn)
+    with eng.connect() as conn:
+        rows = (
+            conn.execute(
+                LIST_STRATEGY_ALERTS_FOR_MATCHES,
+                {"strategy_key": strategy_key, "match_ids": list(match_ids)},
+            )
+            .mappings()
+            .all()
+        )
     return [dict(row) for row in rows]
 
 

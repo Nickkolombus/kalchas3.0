@@ -34,6 +34,7 @@ LIST_UNGRADED_FOR_MATCH = text(
     FROM alerts a
     LEFT JOIN alert_over_bets ob ON ob.alert_id = a.id
     WHERE a.match_id = :match_id AND ob.alert_id IS NULL
+      AND COALESCE(a.payload->>'market', 'goal') = 'goal'
     ORDER BY a.id
     """
 )

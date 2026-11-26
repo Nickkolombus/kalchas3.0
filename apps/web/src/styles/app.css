@@ -311,6 +311,22 @@ body {
   border-top-color: #8fb8ff;
 }
 
+/* Comeback (lay the leader): its own lilac. Settles only at full time, so a
+   level score is shown as an outline, never a filled "landed" chip. */
+.pick-tag.cb-tag {
+  color: #c3a6ff;
+  background: rgba(195, 166, 255, 0.12);
+  cursor: default;
+}
+
+.pick-tag.cb-tag.is-level {
+  box-shadow: inset 0 0 0 1px #c3a6ff;
+}
+
+.hover-card.hover-card-pick.hover-card-cb {
+  border-top-color: #c3a6ff;
+}
+
 .hover-card.hover-card-pick {
   min-width: 17rem;
   max-width: 21rem;

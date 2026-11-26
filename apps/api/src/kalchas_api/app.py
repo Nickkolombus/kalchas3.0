@@ -21,6 +21,7 @@ from kalchas_core.events import count_cards_by_side
 from kalchas_core.match import MatchTimeline
 from kalchas_core.odds import fresh_live_line, kickoff_home_away
 from kalchas_core.runner import (
+    BOARD_HIDDEN_KEYS,
     board_snapshot,
     home_away_odds,
     kickoff_draw_odds,
@@ -283,6 +284,19 @@ class WindowStatsOut(BaseModel):
     corners: SideValue = Field(default_factory=SideValue)
 
 
+class ComebackMarkOut(BaseModel):
+    """A Comeback alert on this match, for the board's ↺ tag."""
+
+    side: str
+    minute: int
+    score: str | None = None
+    chance: float | None = None
+    """The favourite's % chance to avoid defeat when it fired."""
+    favourite_kickoff: float | None = None
+    leader_live: float | None = None
+    """The leader's live price when it fired (the lay price)."""
+
+
 class LiveMatchRow(BaseModel):
     match_id: str
     home_team: str
@@ -311,6 +325,7 @@ class LiveMatchRow(BaseModel):
     odds: OddsOut | None = None
     last_5min: WindowStatsOut | None = None
     last_10min: WindowStatsOut | None = None
+    comeback: ComebackMarkOut | None = None
 
 
 class RecentAlertOut(BaseModel):
@@ -549,6 +564,8 @@ def _xg_from_sides(home_stats: dict[str, Any], away_stats: dict[str, Any]) -> tu
 def _strategy_blocks(raw: dict[str, Any]) -> dict[str, StrategyBlock]:
     out: dict[str, StrategyBlock] = {}
     for key, block in raw.items():
+        if key in BOARD_HIDDEN_KEYS:
+            continue
         teams_in = block.get("teams") or {}
         teams: dict[str, TeamStrategyCell] = {}
         for side in ("home", "away"):
@@ -690,6 +707,50 @@ def _enrich_live_row(
     )
 
 
+def _float_or_none(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number else None
+
+
+def _comeback_mark(row: dict[str, Any]) -> ComebackMarkOut | None:
+    side = str(row.get("team") or "")
+    if side not in ("home", "away"):
+        return None
+    payload = _parse_jsonb(row.get("payload"))
+    detail = payload.get("comeback") if isinstance(payload.get("comeback"), dict) else {}
+    return ComebackMarkOut(
+        side=side,
+        minute=int(row["minute"]),
+        score=str(row["score"]) if row.get("score") else None,
+        chance=_float_or_none(row.get("value")),
+        favourite_kickoff=_float_or_none(detail.get("favourite_kickoff")),
+        leader_live=_float_or_none(detail.get("leader_live")),
+    )
+
+
+def _attach_comeback_marks(dsn: str, matches: list[LiveMatchRow]) -> None:
+    """Best-effort: the ↺ tag must never take the board down."""
+    if not matches:
+        return
+    try:
+        from kalchas_db.alerts import list_strategy_alerts_for_matches_sync
+
+        rows = list_strategy_alerts_for_matches_sync(dsn, "comeback", [m.match_id for m in matches])
+    except Exception:
+        logger.exception("comeback marks unavailable")
+        return
+    first: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        first.setdefault(str(row["match_id"]), row)
+    for match in matches:
+        row = first.get(match.match_id)
+        if row is not None:
+            match.comeback = _comeback_mark(row)
+
+
 def _record_presence_ping(request: Request, visitor_id: str | None) -> None:
     """Best-effort: a visitor's own poll should never fail on presence trouble."""
     if not visitor_id:
@@ -777,8 +838,9 @@ def _build_live_response() -> LiveResponse:
             if not match_is_terminal(str(row.get("status_short") or "") or None)
         ]
         live_ids = [str(row["match_id"]) for row in rows]
-        # Alerts from retired strategies (Omega) stay in history, not on the board.
-        known = set(strategy_names())
+        # Alerts from retired strategies (Omega) stay in history, not on the board;
+        # Comeback shows as a tag on its match row, not in the alert strip.
+        known = set(strategy_names()) - BOARD_HIDDEN_KEYS
         alert_rows = [
             row for row in list_recent_alerts_sync(dsn) if str(row["strategy_key"]) in known
         ]
@@ -795,6 +857,7 @@ def _build_live_response() -> LiveResponse:
             )
             for row in rows
         ]
+        _attach_comeback_marks(dsn, matches)
         try:
             evaluator = evaluator_from_rule_rows(list_strategy_rules(dsn))
         except Exception:  # noqa: BLE001 — rules table must not take down the board
