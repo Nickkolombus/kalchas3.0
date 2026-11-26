@@ -6,6 +6,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -1194,6 +1195,21 @@ def patch_team_specific(slot: int, body: TeamSpecificPatch, request: Request) ->
     )
 
 
+# Pages the web app renders. Keep in step with main.tsx and isWatchlistPath
+# in Watchlist.tsx. Anything else still gets the app, but with a 404 status,
+# so search engines don't index made-up URLs as copies of the homepage.
+_SPA_ROUTES = (
+    re.compile(r"^admin/?$"),
+    re.compile(r"^(today|tomorrow|\d{4}-\d{2}-\d{2})(/\d+)?/?$"),
+    re.compile(r"^calendar(/\d{4}-\d{2})?/?$"),
+    re.compile(r"^parlay(/(today|tomorrow|\d{4}-\d{2}-\d{2}))?/?$"),
+)
+
+
+def _is_spa_route(full_path: str) -> bool:
+    return any(pattern.match(full_path) for pattern in _SPA_ROUTES)
+
+
 def _web_dist() -> Path:
     return Path(os.environ.get("WEB_DIST", "/app/apps/web/dist"))
 
@@ -1233,11 +1249,13 @@ def _mount_web_ui() -> None:
         try:
             candidate.relative_to(dist.resolve())
         except ValueError:
-            return FileResponse(index)
+            return FileResponse(index, status_code=404)
         if candidate.is_file():
             return FileResponse(candidate)
         if Path(full_path).suffix.lower() in {".png", ".ico", ".svg", ".jpg", ".jpeg", ".webp"}:
             raise HTTPException(status_code=404, detail="Not Found")
+        if not _is_spa_route(full_path):
+            return FileResponse(index, status_code=404)
         record_visit_page_load(request, full_path)
         return FileResponse(index)
 

@@ -221,6 +221,8 @@ function visitEventFor(route: Route): VisitEvent | null {
   return route.day === "today" ? null : "wl_past";
 }
 
+// The API mirrors these patterns (_SPA_ROUTES in kalchas_api/app.py) and
+// answers 404 for any other path; add new routes there too.
 export function isWatchlistPath(pathname: string): boolean {
   return (
     /^\/(today|tomorrow|\d{4}-\d{2}-\d{2})(\/\d+)?\/?$/.test(pathname) ||
