@@ -552,6 +552,26 @@ def get_matches_sync(dsn: str, match_ids: list[str]) -> dict[str, dict[str, Any]
     return {str(row["match_id"]): dict(row) for row in rows}
 
 
+GET_ARCHIVED_HEADERS = text(
+    """
+    SELECT match_id, status_short, home_score, away_score, last_minute
+    FROM match_history
+    WHERE match_id IN :ids
+    """
+).bindparams(bindparam("ids", expanding=True))
+
+
+def get_archived_match_headers_sync(dsn: str, match_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """Final score / status of matches already moved to `match_history`."""
+    ids = _unique_ids(match_ids)
+    if not ids:
+        return {}
+    eng = sync_engine(dsn)
+    with eng.connect() as conn:
+        rows = conn.execute(GET_ARCHIVED_HEADERS, {"ids": ids}).mappings().all()
+    return {str(row["match_id"]): dict(row) for row in rows}
+
+
 def delete_stale_matches_sync(
     dsn: str, *, max_age_minutes: int = 360, history_days: int = 60
 ) -> int:

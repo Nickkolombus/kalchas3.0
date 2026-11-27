@@ -42,6 +42,7 @@ from kalchas_api.recap import router as recap_router
 from kalchas_api.signals import (
     goals_from_events,
     public_alert_signal,
+    stored_alert_signal,
 )
 from kalchas_api.team_form import team_form_for_board
 from kalchas_api.tips import admin_router as tips_admin_router
@@ -824,6 +825,7 @@ def _build_live_response() -> LiveResponse:
         return LiveResponse(matches=[], source="empty", recent_alerts=[], sweet_spot=SweetSpotOut())
     from kalchas_db.alerts import list_recent_alerts_sync
     from kalchas_db.matches import (
+        get_archived_match_headers_sync,
         get_matches_sync,
         list_live_matches_sync,
         load_match_events_for_ids_sync,
@@ -868,10 +870,29 @@ def _build_live_response() -> LiveResponse:
             match_id for match_id in dict.fromkeys(alert_ids) if match_id not in live_by_id
         ]
         headers = get_matches_sync(dsn, missing_ids)
+        archived_ids = [match_id for match_id in missing_ids if match_id not in headers]
+        archived: dict[str, dict[str, Any]] = {}
+        if archived_ids:
+            try:
+                archived = get_archived_match_headers_sync(dsn, archived_ids)
+            except Exception:
+                logger.exception("archived match headers unavailable")
         for match_id in missing_ids:
             header = headers.get(match_id)
             if header is None:
-                offboard[match_id] = {}
+                old = archived.get(match_id)
+                offboard[match_id] = (
+                    {
+                        "minute": int(old["last_minute"] or 0),
+                        "score": f"{int(old['home_score'])}-{int(old['away_score'])}",
+                        "status_short": str(old["status_short"])
+                        if old.get("status_short")
+                        else None,
+                        "archived": True,
+                    }
+                    if old is not None
+                    else {"archived": True}
+                )
                 continue
             offboard[match_id] = {
                 "minute": int(header["minute"]),
@@ -894,14 +915,21 @@ def _build_live_response() -> LiveResponse:
                 current_score = ctx.get("score")
                 status_short = ctx.get("status_short")
                 goals = list(ctx.get("goals") or [])
+            # Archived matches have no live context left to rescore against; the
+            # scanner's settled result is the answer (it would otherwise read "No goal").
+            stored = stored_alert_signal(row) if live_match is None else None
             try:
-                signal = public_alert_signal(
-                    row,
-                    current_minute=current_minute,
-                    current_score=current_score,
-                    status_short=status_short,
-                    goals=goals,
-                    evaluator=evaluator,
+                signal = (
+                    stored
+                    if stored is not None
+                    else public_alert_signal(
+                        row,
+                        current_minute=current_minute,
+                        current_score=current_score,
+                        status_short=status_short,
+                        goals=goals,
+                        evaluator=evaluator,
+                    )
                 )
             except Exception:
                 logger.exception("public signal failed for alert %s", row.get("id"))
