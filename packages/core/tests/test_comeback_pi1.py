@@ -93,8 +93,9 @@ def test_pi1_is_ten_per_shot_plus_possession_over_five() -> None:
     result = pi1.evaluate(timeline_from(ATALANTA, current_minute=87))
     assert result is not None
     assert result.away.shots == 6
-    assert result.away.value == 6 * 10 + 64 * 0.2  # 72.8
-    assert result.home.value == 36 * 0.2
+    # IPT: 10 per shot, 1 point per whole 5% of possession (64% -> 12, 36% -> 7).
+    assert result.away.value == 6 * 10 + 12
+    assert result.home.value == 7
 
 
 def test_pi1_has_no_reading_before_minute_five() -> None:
@@ -275,3 +276,122 @@ def test_avoid_defeat_settles_only_at_full_time() -> None:
     )
     assert lost.state == "Expired"
     assert lost.kind == "defeated"
+
+
+# The two BFbot rules as Comeback's conditions, each marked for its side.
+HOME_RULE = [
+    {
+        "applies_to": "home",
+        "left_scope": "triggering",
+        "left_metric": "kickoff_odds",
+        "operator": "<=",
+        "right_kind": "value",
+        "right_value": 1.78,
+    },
+    {
+        "applies_to": "home",
+        "left_scope": "triggering",
+        "left_metric": "pi1",
+        "operator": ">=",
+        "right_kind": "value",
+        "right_value": 68,
+    },
+    {
+        "applies_to": "home",
+        "left_scope": "triggering",
+        "left_metric": "dangerous_attacks",
+        "operator": ">",
+        "right_kind": "metric",
+        "right_scope": "opponent",
+        "right_metric": "dangerous_attacks",
+    },
+    {
+        "applies_to": "home",
+        "left_scope": "triggering",
+        "left_metric": "possession",
+        "operator": ">",
+        "right_kind": "metric",
+        "right_scope": "opponent",
+        "right_metric": "possession",
+        "multiplier": 1,
+        "offset": 8,
+    },
+]
+AWAY_RULE = [
+    {**row, "applies_to": "away"}
+    for row in [
+        {
+            "left_scope": "triggering",
+            "left_metric": "kickoff_odds",
+            "operator": "<=",
+            "right_kind": "value",
+            "right_value": 1.73,
+        },
+        *BFBOT_CONDITIONS,
+    ]
+]
+
+# Groningen (1.40) 0-1 Willem II at 74': 6 shots in the window on IPT's feed
+# (ours had 5), 59% possession, dangerous attacks 53-13.
+GRONINGEN = {
+    64: {
+        "home": {
+            "shots_on_target": 5,
+            "shots_off_target": 5,
+            "possession": 59,
+            "dangerous_attacks": 43,
+        },
+        "away": {"shots_on_target": 3, "possession": 41, "dangerous_attacks": 11},
+    },
+    74: {
+        "home": {
+            "shots_on_target": 7,
+            "shots_off_target": 9,
+            "possession": 59,
+            "dangerous_attacks": 53,
+        },
+        "away": {"shots_on_target": 3, "possession": 41, "dangerous_attacks": 13},
+    },
+}
+
+
+def _comeback(minutes, minute, home_goals, away_goals, odds):
+    return evaluate_match(
+        timeline_from(minutes, current_minute=minute),
+        home_goals=home_goals,
+        away_goals=away_goals,
+        slots=(8,),
+        home_odds=odds[0],
+        draw_odds=odds[1],
+        away_odds=odds[2],
+        conditions={8: HOME_RULE + AWAY_RULE},
+    )
+
+
+def test_home_favourite_is_checked_against_the_home_rule_only() -> None:
+    fired = _comeback(GRONINGEN, 74, 0, 1, (1.40, 4.75, 6.0))
+    # Fails the away rule (59% < 62%), but that set is not checked for a home side.
+    assert [(c.strategy_key, c.side) for c in fired] == [("comeback", Side.HOME)]
+
+
+def test_away_favourite_is_checked_against_the_away_rule_only() -> None:
+    fired = _comeback(ATALANTA, 87, 2, 1, (5.5, 4.5, 1.44))
+    assert [(c.strategy_key, c.side) for c in fired] == [("comeback", Side.AWAY)]
+
+
+def test_away_favourite_at_1_75_passes_the_gate_but_not_the_away_cap() -> None:
+    assert _comeback(ATALANTA, 87, 2, 1, (4.5, 3.9, 1.75)) == []
+
+
+def test_side_marked_rows_are_skipped_for_the_other_side() -> None:
+    match = ConditionMatch(home={"possession": 40.0}, away={"possession": 60.0}, favourite=None)
+    row = {
+        "left_scope": "triggering",
+        "left_metric": "possession",
+        "operator": ">=",
+        "right_kind": "value",
+        "right_value": 62,
+    }
+    assert not passes_extra_conditions([row], match, Side.AWAY)
+    assert passes_extra_conditions([{**row, "applies_to": "home"}], match, Side.AWAY)
+    assert not passes_extra_conditions([{**row, "applies_to": "away"}], match, Side.AWAY)

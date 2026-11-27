@@ -181,12 +181,13 @@ STRATEGY_INFO: Mapping[str, StrategyInfo] = MappingProxyType(
                 "Settles at full time: a draw or better for the favourite lands"
             ),
             blurb=(
-                "Lay-the-leader, from the BFbot 'Away to comeback' rule: a short-priced "
-                "favourite one goal down and dominating. How it must be playing (shots on "
-                "target, dangerous attacks, possession, PI1) and the leader's live price "
-                "are the extra conditions below. It settles on the result: it lands when "
-                "the favourite draws or wins. Shows on the board as a ↺ tag only, and its "
-                "alerts stay off the channels until 'Post alerts' is on."
+                "Lay-the-leader, mirroring the two BFbot rules: 'Home comeback (LAY AWAY)' "
+                "when the trailing favourite is at home, 'Away to comeback (LAY HOME)' when "
+                "it is away. Each rule's filters are extra conditions marked 'Trigger team "
+                "is home' or 'is away', so only that side's set is checked. It settles on "
+                "the result: it lands when the favourite draws or wins. Shows on the board "
+                "as a ↺ tag only, and its alerts stay off the channels until 'Post alerts' "
+                "is on."
             ),
         ),
     }
@@ -524,12 +525,13 @@ REGISTRY: Mapping[str, tuple[WeightSpec, ...]] = MappingProxyType(
             WeightSpec(
                 "max_favourite_odds",
                 "Favourite's kickoff price, at most",
-                1.73,
+                1.78,
                 1.01,
                 3.0,
                 0.01,
                 "The trailing team must have been priced this or shorter at kickoff, "
-                "and shorter than the other side. BFbot's rule uses 1.73.",
+                "and shorter than the other side. The widest of the two BFbot rules "
+                "(home 1.78); each side's own cap is a condition.",
             ),
         ),
     }

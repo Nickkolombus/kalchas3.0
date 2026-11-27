@@ -39,14 +39,50 @@ _MATCH = """
 """
 
 
+def _conditions_as_of(conn, slot: int, columns: tuple[str, ...] = ()):  # type: ignore[no-untyped-def]
+    """The slot's condition rows as this migration's schema has them. Not
+    `kalchas_db.settings._slot_conditions`, which reads columns added later."""
+    base = (
+        "left_scope, left_metric, operator, right_kind, right_scope, right_metric, "
+        "right_value, multiplier, enabled"
+    )
+    extra = "".join(f", {c}" for c in columns)
+    rows = conn.execute(
+        text(
+            f"SELECT {base}{extra} FROM strategy_conditions "  # noqa: S608 - fixed names
+            "WHERE strategy_slot = :slot ORDER BY sort_order, id"
+        ),
+        {"slot": slot},
+    ).mappings()
+    out = []
+    for r in rows:
+        item = {
+            "left_scope": str(r["left_scope"]),
+            "left_metric": str(r["left_metric"]),
+            "operator": str(r["operator"]),
+            "right_kind": str(r["right_kind"] or "value"),
+            "right_scope": str(r["right_scope"] or "opponent"),
+            "right_metric": str(r["right_metric"] or ""),
+            "right_value": float(r["right_value"] or 0),
+            "multiplier": float(r["multiplier"] or 1),
+            "enabled": bool(r["enabled"]),
+        }
+        if "right_offset" in columns:
+            item["offset"] = float(r["right_offset"] or 0)
+        if "applies_to" in columns:
+            item["applies_to"] = str(r["applies_to"] or "any")
+        out.append(item)
+    return out
+
+
 def upgrade() -> None:
-    from kalchas_db.settings import _slot_conditions, record_config_change
+    from kalchas_db.settings import record_config_change
 
     conn = op.get_bind()
     params = {"slot": SLOT, "gap": GAP}
     if conn.execute(text(f"SELECT 1 FROM strategy_conditions WHERE {_MATCH}"), params).first():
         return
-    before = _slot_conditions(conn, SLOT)
+    before = _conditions_as_of(conn, SLOT)
     conn.execute(
         text(
             """
@@ -62,7 +98,7 @@ def upgrade() -> None:
         ),
         params,
     )
-    after = _slot_conditions(conn, SLOT)
+    after = _conditions_as_of(conn, SLOT)
     record_config_change(conn, kind="conditions", slot=SLOT, before=before, after=after)
 
 

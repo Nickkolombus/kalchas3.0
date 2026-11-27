@@ -91,7 +91,7 @@ def list_config_history(
 # Settings added after fingerprints existed. At their defaults they change
 # nothing, so they stay out of the hash and existing configs keep their version.
 _NEW_RULE_DEFAULTS: dict[str, Any] = {"market": "goal", "post_alerts": True}
-_NEW_CONDITION_DEFAULTS: dict[str, Any] = {"offset": 0.0}
+_NEW_CONDITION_DEFAULTS: dict[str, Any] = {"offset": 0.0, "applies_to": "any"}
 
 
 def _without_defaults(row: Any, defaults: dict[str, Any]) -> Any:
@@ -603,7 +603,7 @@ LIST_CONDITIONS = text(
     """
     SELECT id, strategy_slot, enabled, left_scope, left_metric, operator,
            right_kind, right_scope, right_metric, right_value, multiplier,
-           right_offset, sort_order
+           right_offset, applies_to, sort_order
     FROM strategy_conditions
     ORDER BY strategy_slot, sort_order, id
     """
@@ -621,12 +621,12 @@ INSERT_CONDITION = text(
     INSERT INTO strategy_conditions (
         strategy_slot, enabled, left_scope, left_metric, operator,
         right_kind, right_scope, right_metric, right_value, multiplier,
-        right_offset, sort_order
+        right_offset, applies_to, sort_order
     )
     VALUES (
         :slot, :enabled, :left_scope, :left_metric, :operator,
         :right_kind, :right_scope, :right_metric, :right_value, :multiplier,
-        :right_offset, :sort_order
+        :right_offset, :applies_to, :sort_order
     )
     """
 )
@@ -636,7 +636,7 @@ LIST_SLOT_CONDITIONS = text(
     """
     SELECT id, strategy_slot, enabled, left_scope, left_metric, operator,
            right_kind, right_scope, right_metric, right_value, multiplier,
-           right_offset, sort_order
+           right_offset, applies_to, sort_order
     FROM strategy_conditions
     WHERE strategy_slot = :slot
     ORDER BY sort_order, id
@@ -656,6 +656,7 @@ def _condition_out(row: Any) -> dict[str, Any]:
         "multiplier": float(row["multiplier"] or 1),
         "enabled": bool(row["enabled"]),
         "offset": float(row.get("right_offset") or 0),
+        "applies_to": str(row.get("applies_to") or "any"),
     }
 
 
@@ -702,6 +703,7 @@ def replace_strategy_conditions(
                     "right_value": float(row.get("right_value") or 0),
                     "multiplier": float(row.get("multiplier") or 1),
                     "right_offset": float(row.get("offset") or 0),
+                    "applies_to": str(row.get("applies_to") or "any"),
                     "sort_order": index,
                 },
             )

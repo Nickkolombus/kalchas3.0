@@ -1,12 +1,19 @@
 """PI1 (Strategy 6) -- InPlayScanner-style pressure, per team.
 
-    PI1 = shots in the last 10 minutes × shot_points + possession × possession_points
+    PI1 = shots in the last 10 minutes × shot_points
+        + possession in whole 5% steps × possession_points
 
 With the defaults (10 per shot, 0.2 per possession point) this is the PI 1
-that InPlayScanner shows and BFbot rules read, so a "PI1 >= 68" copied from a
-BFbot strategy means the same here. Shots are on plus off target; the feed's
-"Off Target" already includes blocked shots, so they are not added again.
-Possession is the match figure so far, not the window's.
+that InPlayScanner shows and BFbot rules read. IPT's own definition (its
+tooltip, 2026-11-28): "Uses data from the last 10 minutes. Each SOT 10 points,
+each SOFFT 10 points, each 5% possession 1 point." So 59% possession is 11
+points, not 11.8. Shots are on plus off target; the feed's "Off Target"
+already includes blocked shots, so they are not added again. Possession is the
+match figure so far.
+
+IPT reads its own feed, which at two BFbot bets counted about one shot more in
+the window than ours (Groningen v Willem II 74': ours 62, IPT >= 68), so a
+condition copied from BFbot may need a little slack here.
 
 Unlike the Pressure Index (Δ10′) each shot adds the same amount: six shots in
 ten minutes read twice as high as three. There is no score or clock modifier.
@@ -32,6 +39,9 @@ FALLBACK_LOOKBACK_MINUTES = 15
 
 # Too little play before this minute for a ten-minute reading.
 MINIMUM_MINUTE = 5
+
+# IPT counts possession in whole steps of this many percent.
+POSSESSION_STEP = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,8 +88,9 @@ def evaluate(timeline: MatchTimeline, *, weights: WeightSet | None = None) -> PI
     def team(side: Side) -> TeamPI1:
         shots = max(0, int(window.deltas(side).shots))
         possession = float(window.end.team(side).possession)
+        steps = int(possession // POSSESSION_STEP)
         return TeamPI1(
-            value=shots * shot_points + possession * possession_points,
+            value=shots * shot_points + steps * POSSESSION_STEP * possession_points,
             shots=shots,
             possession=possession,
         )

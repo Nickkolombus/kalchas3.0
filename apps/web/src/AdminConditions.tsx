@@ -10,12 +10,15 @@ export type ExtraCondition = {
   enabled: boolean;
   /** Added after the × on a metric right side: opponent SOT × 1 + 2. */
   offset?: number;
+  /** "any", or only checked when the triggering team is "home" / "away". */
+  applies_to?: string;
 };
 
 export type ConditionCatalog = {
   scopes: { key: string; label: string }[];
   metrics: { key: string; label: string }[];
   operators: string[];
+  applies_to?: { key: string; label: string }[];
 };
 
 const EMPTY: ExtraCondition = {
@@ -29,6 +32,7 @@ const EMPTY: ExtraCondition = {
   multiplier: 1,
   enabled: true,
   offset: 0,
+  applies_to: "any",
 };
 
 function Select({
@@ -71,6 +75,11 @@ export function AdminConditions({
     key,
     label: key,
   }));
+  const sides = catalog.applies_to || [
+    { key: "any", label: "Always" },
+    { key: "home", label: "Trigger team is home" },
+    { key: "away", label: "Trigger team is away" },
+  ];
 
   function patch(index: number, fields: Partial<ExtraCondition>) {
     onChange(rows.map((row, i) => (i === index ? { ...row, ...fields } : row)));
@@ -82,7 +91,9 @@ export function AdminConditions({
       <p className="admin-hint">
         AND with this strategy&apos;s own Fire gate. Homemade trailing: triggering
         Goals &gt; opponent Goals, or triggering CRN &gt; opponent CRN × 3. A metric
-        on the right takes × then +: triggering SOT ≥ opponent SOT × 1 + 2.
+        on the right takes × then +: triggering SOT ≥ opponent SOT × 1 + 2. &quot;Checked
+        when&quot; limits a row to a home or an away trigger team, so one strategy can hold a
+        home rule and an away rule.
         Favourite and underdog use kickoff odds. Live odds use the full-time 1X2
         fetched in the last 3 minutes - no extra API call. With no fresh line
         the row fails.
@@ -101,6 +112,12 @@ export function AdminConditions({
               />
               On
             </label>
+            <Select
+              label="Checked when"
+              value={row.applies_to || "any"}
+              options={sides}
+              onChange={(value) => patch(index, { applies_to: value })}
+            />
             <div className="admin-cond-row">
               <Select
                 label="Left"

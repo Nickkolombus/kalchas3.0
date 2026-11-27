@@ -8,9 +8,11 @@ of the leader wins.
 
 The native gate is only the situation: the kickoff favourite, priced at or
 under `max_favourite_odds`, exactly one goal behind. Everything about how the
-favourite is playing (shots, dangerous attacks, possession, PI1) and the
-leader's live price are extra conditions, editable in the admin like any
-strategy's.
+favourite is playing (shots, dangerous attacks, possession, PI1), its own price
+cap and the leader's live price are extra conditions, editable in the admin
+like any strategy's. The user runs two BFbot rules, one for a home favourite
+and one for an away favourite, with different filters; each condition row is
+marked for the side it belongs to (`applies_to`), so one strategy mirrors both.
 
 The value is the favourite's chance to avoid defeat from here, in %, from the
 kickoff prices, the clock and the score (`kalchas_core.chance`). The fire

@@ -55,6 +55,15 @@ CONDITION_METRICS: tuple[tuple[str, str], ...] = (
 
 CONDITION_OPERATORS: tuple[str, ...] = (">", ">=", "<", "<=", "=")
 
+# When a row is checked: always, or only when the triggering team is home / away.
+# Lets one strategy mirror a rule that has a home and an away version (Comeback).
+CONDITION_APPLIES_TO: tuple[tuple[str, str], ...] = (
+    ("any", "Always"),
+    ("home", "Trigger team is home"),
+    ("away", "Trigger team is away"),
+)
+_VALID_APPLIES_TO = frozenset(key for key, _label in CONDITION_APPLIES_TO)
+
 _VALID_SCOPES = frozenset(key for key, _label in CONDITION_SCOPES)
 _VALID_METRICS = frozenset(key for key, _label in CONDITION_METRICS)
 _LEGACY_METRIC = {
@@ -86,6 +95,8 @@ class ExtraCondition:
     offset: float = 0.0
     """Added after the multiplier on a metric right side: opponent SOT x 1 + 2.
     Ignored on a number right side, which is just `right_value`."""
+    applies_to: str = "any"
+    """"any", or only checked when the triggering team is "home" / "away"."""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -99,6 +110,7 @@ class ExtraCondition:
             "multiplier": self.multiplier,
             "enabled": self.enabled,
             "offset": self.offset,
+            "applies_to": self.applies_to,
         }
 
 
@@ -117,6 +129,7 @@ def condition_catalog() -> dict[str, Any]:
         "scopes": [{"key": key, "label": label} for key, label in CONDITION_SCOPES],
         "metrics": [{"key": key, "label": label} for key, label in CONDITION_METRICS],
         "operators": list(CONDITION_OPERATORS),
+        "applies_to": [{"key": key, "label": label} for key, label in CONDITION_APPLIES_TO],
         "logic": "AND",
     }
 
@@ -170,6 +183,9 @@ def extra_condition_from_row(raw: Mapping[str, Any]) -> ExtraCondition | None:
         offset = 0.0
     if offset != offset:
         offset = 0.0
+    applies_to = str(raw.get("applies_to") or "any").strip().lower()
+    if applies_to not in _VALID_APPLIES_TO:
+        applies_to = "any"
     return ExtraCondition(
         left_scope=left_scope,
         left_metric=left_metric,
@@ -181,6 +197,7 @@ def extra_condition_from_row(raw: Mapping[str, Any]) -> ExtraCondition | None:
         multiplier=multiplier,
         enabled=bool(raw.get("enabled", True)),
         offset=offset,
+        applies_to=applies_to,
     )
 
 
@@ -225,6 +242,8 @@ def passes_extra_conditions(
     for raw in rows:
         parsed = extra_condition_from_row(raw) if not isinstance(raw, ExtraCondition) else raw
         if parsed is None or not parsed.enabled:
+            continue
+        if parsed.applies_to not in ("any", side.value):
             continue
         if not _row_passes(parsed, match, side):
             return False

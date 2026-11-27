@@ -61,8 +61,44 @@ def _rule_row(conn, slot: int):  # type: ignore[no-untyped-def]
     return dict(row) if row else None
 
 
+def _conditions_as_of(conn, slot: int, columns: tuple[str, ...] = ()):  # type: ignore[no-untyped-def]
+    """The slot's condition rows as this migration's schema has them. Not
+    `kalchas_db.settings._slot_conditions`, which reads columns added later."""
+    base = (
+        "left_scope, left_metric, operator, right_kind, right_scope, right_metric, "
+        "right_value, multiplier, enabled"
+    )
+    extra = "".join(f", {c}" for c in columns)
+    rows = conn.execute(
+        text(
+            f"SELECT {base}{extra} FROM strategy_conditions "  # noqa: S608 - fixed names
+            "WHERE strategy_slot = :slot ORDER BY sort_order, id"
+        ),
+        {"slot": slot},
+    ).mappings()
+    out = []
+    for r in rows:
+        item = {
+            "left_scope": str(r["left_scope"]),
+            "left_metric": str(r["left_metric"]),
+            "operator": str(r["operator"]),
+            "right_kind": str(r["right_kind"] or "value"),
+            "right_scope": str(r["right_scope"] or "opponent"),
+            "right_metric": str(r["right_metric"] or ""),
+            "right_value": float(r["right_value"] or 0),
+            "multiplier": float(r["multiplier"] or 1),
+            "enabled": bool(r["enabled"]),
+        }
+        if "right_offset" in columns:
+            item["offset"] = float(r["right_offset"] or 0)
+        if "applies_to" in columns:
+            item["applies_to"] = str(r["applies_to"] or "any")
+        out.append(item)
+    return out
+
+
 def upgrade() -> None:
-    from kalchas_db.settings import _slot_conditions, record_config_change
+    from kalchas_db.settings import record_config_change
 
     op.execute(
         """
@@ -117,7 +153,7 @@ def upgrade() -> None:
         before=before,
         after=_rule_row(conn, PI1_SLOT),
     )
-    cond_before = _slot_conditions(conn, PI1_SLOT)
+    cond_before = _conditions_as_of(conn, PI1_SLOT, ("right_offset",))
     conn.execute(
         text("DELETE FROM strategy_conditions WHERE strategy_slot = :slot"), {"slot": PI1_SLOT}
     )
@@ -152,7 +188,7 @@ def upgrade() -> None:
         before=before,
         after=_rule_row(conn, COMEBACK_SLOT),
     )
-    cond_before = _slot_conditions(conn, COMEBACK_SLOT)
+    cond_before = _conditions_as_of(conn, COMEBACK_SLOT, ("right_offset",))
     if not cond_before:
         for index, row in enumerate(COMEBACK_CONDITIONS):
             conn.execute(
@@ -187,7 +223,7 @@ def upgrade() -> None:
             slot=COMEBACK_SLOT,
             strategy_key="comeback",
             before=[],
-            after=_slot_conditions(conn, COMEBACK_SLOT),
+            after=_conditions_as_of(conn, COMEBACK_SLOT, ("right_offset",)),
         )
 
     # --- Thresholds -----------------------------------------------------
