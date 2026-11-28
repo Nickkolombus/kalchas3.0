@@ -68,6 +68,7 @@ _SLOT_BY_KEY: dict[str, int] = {
     "pi1": 6,
     "kscore": 7,
     "comeback": 8,
+    "fh_goal": 9,
 }
 
 

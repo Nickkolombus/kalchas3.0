@@ -18,6 +18,7 @@ KEY_BY_SLOT: dict[int, str] = {
     6: "pi1",
     7: "kscore",
     8: "comeback",
+    9: "fh_goal",
 }
 SLOT_BY_KEY: dict[str, int] = {key: slot for slot, key in KEY_BY_SLOT.items()}
 
@@ -90,7 +91,7 @@ def list_config_history(
 
 # Settings added after fingerprints existed. At their defaults they change
 # nothing, so they stay out of the hash and existing configs keep their version.
-_NEW_RULE_DEFAULTS: dict[str, Any] = {"market": "goal", "post_alerts": True}
+_NEW_RULE_DEFAULTS: dict[str, Any] = {"market": "goal", "post_alerts": True, "send_tips": True}
 _NEW_CONDITION_DEFAULTS: dict[str, Any] = {"offset": 0.0, "applies_to": "any"}
 
 
@@ -185,7 +186,8 @@ LIST_RULES = text(
     SELECT strategy_slot, strategy_name, success_window_minutes,
            expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
            cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
-           max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts
+           max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts,
+           send_tips
     FROM strategy_rules
     ORDER BY strategy_slot
     """
@@ -196,7 +198,8 @@ GET_RULE_FOR_UPDATE = text(
     SELECT strategy_slot, strategy_name, success_window_minutes,
            expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
            cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
-           max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts
+           max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts,
+           send_tips
     FROM strategy_rules
     WHERE strategy_slot = :slot
     FOR UPDATE
@@ -219,12 +222,14 @@ UPDATE_RULE = text(
         once_per_half = :once_per_half,
         market = :market,
         post_alerts = :post_alerts,
+        send_tips = :send_tips,
         updated_at = NOW()
     WHERE strategy_slot = :slot
     RETURNING strategy_slot, strategy_name, success_window_minutes,
               expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
               cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
-              max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts
+              max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts,
+              send_tips
     """
 )
 
@@ -368,6 +373,7 @@ def update_admin_rule(dsn: str, slot: int, fields: dict[str, Any]) -> dict[str, 
         "once_per_half": bool(fields.get("once_per_half")),
         "market": _market(fields.get("market")),
         "post_alerts": bool(fields.get("post_alerts", True)),
+        "send_tips": bool(fields.get("send_tips", True)),
     }
     eng = sync_engine(dsn)
     with eng.begin() as conn:

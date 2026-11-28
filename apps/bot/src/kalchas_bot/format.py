@@ -25,6 +25,7 @@ ALERT_NAMES: dict[str, str] = {
     "kscore": "K-Score",
     "pi1": "PI1 pressure",
     "comeback": "Comeback",
+    "fh_goal": "1H goal",
 }
 
 # Joint posts: strategies listed in this order, and the first one (the lead)
@@ -37,6 +38,7 @@ STRATEGY_ORDER: tuple[str, ...] = (
     "kscore",
     "pi1",
     "comeback",
+    "fh_goal",
     "npei",
 )
 
@@ -58,6 +60,7 @@ ALERT_CEILING: dict[str, tuple[float | None, int, str]] = {
     "kscore": (100.0, 0, ""),
     "pi1": (None, 0, ""),
     "comeback": (100.0, 0, "%"),
+    "fh_goal": (100.0, 0, "%"),
 }
 
 

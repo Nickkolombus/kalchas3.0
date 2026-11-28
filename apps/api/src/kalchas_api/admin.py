@@ -53,6 +53,8 @@ class ThresholdIn(BaseModel):
     """None keeps the stored setting."""
     post_alerts: bool | None = None
     """False records alerts without posting them. None keeps the stored setting."""
+    send_tips: bool | None = None
+    """False keeps this strategy's alerts out of the BFbot tips.csv. None keeps it."""
 
 
 class ThresholdsPut(BaseModel):
@@ -255,6 +257,7 @@ def admin_config(request: Request) -> dict[str, Any]:
                     (row or {}).get("market") or (fallback.market if fallback else "goal")
                 ),
                 "post_alerts": bool((row or {}).get("post_alerts", True)),
+                "send_tips": bool((row or {}).get("send_tips", True)),
                 "weights": weights.describe(key),
                 "presets": list(BUILTIN_PRESETS.get(key, {}).keys()),
                 "saved_presets": list_saved_names.get(key, []),
@@ -326,6 +329,11 @@ def put_thresholds(request: Request, body: ThresholdsPut) -> dict[str, bool]:
                     if item.post_alerts is None
                     else item.post_alerts
                 ),
+                "send_tips": (
+                    bool((current or {}).get("send_tips", True))
+                    if item.send_tips is None
+                    else item.send_tips
+                ),
             },
         )
     upsert_thresholds(dsn, values)
@@ -361,6 +369,7 @@ def put_rules(request: Request, body: RulesPut) -> dict[str, bool]:
                 "once_per_half": bool(current.get("once_per_half")),
                 "market": item.market or current.get("market") or "goal",
                 "post_alerts": bool(current.get("post_alerts", True)),
+                "send_tips": bool(current.get("send_tips", True)),
             },
         )
         if updated is None:

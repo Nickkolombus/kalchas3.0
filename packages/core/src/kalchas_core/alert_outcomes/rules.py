@@ -83,7 +83,7 @@ DEFAULT_RULES: Final[tuple[StrategyRule, ...]] = (
     StrategyRule(6, "PI1", 15, 2, False, True, enabled=False),
     StrategyRule(7, "K-Score", 20, 2, False, True),
     StrategyRule(8, "Comeback", 999, 0, True, True, market=MARKET_AVOID_DEFEAT),
-    StrategyRule(9, "Team Form", 20, 2, False, False),
+    StrategyRule(9, "1H goal", 45, 0, False, False, expire_at_half_end=True),
     StrategyRule(10, "H2H Insights", 20, 2, False, False),
 )
 

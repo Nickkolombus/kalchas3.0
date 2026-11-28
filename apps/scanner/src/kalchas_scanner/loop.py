@@ -6,7 +6,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kalchas_core.alert_factors import compact_board, sweet_spot_flag
@@ -44,7 +44,7 @@ from kalchas_core.h2h import (
     orient_h2h_payload,
 )
 from kalchas_core.odds import fresh_live_line
-from kalchas_core.over_bet import DEFAULT_FIRST_HALF_MODE, over_bets_for_alert
+from kalchas_core.over_bet import DEFAULT_FIRST_HALF_MODE, HT_O05, over_bets_for_alert
 from kalchas_core.runner import (
     DEFAULT_THRESHOLDS,
     board_snapshot,
@@ -198,6 +198,10 @@ class Scanner:
     """slot -> what its alerts settle on (`strategy_rules.market`); goal if absent."""
     silent_slots: frozenset[int] = frozenset({8})
     """Slots whose alerts are recorded but not posted (`post_alerts` off)."""
+    _first_half_chances: dict[str, float] = field(default_factory=dict)
+    """match id -> chance of a goal before half-time (0-1), from the watchlist:
+    the board's "1H goal" tag and the 1H goal strategy (slot 9)."""
+    _first_half_at: float = 0.0
     _cycles: int = 0
     _tuning_at: float = 0.0
     _cooldown_seeded: bool = False
@@ -763,6 +767,7 @@ class Scanner:
             conditions=self.conditions,
             draw_odds=draw_odds,
             first_half=first_half,
+            first_half_goal_chance=self._first_half_chances.get(str(match.match_id)),
         )
         pending: list[tuple] = []
         for cand in candidates:
@@ -872,7 +877,11 @@ class Scanner:
                     score=payload["score"],
                     first_half=first_half,
                     goal_odds=goal_odds,
-                    first_half_mode=self.over_first_half_mode,
+                    # 1H goal's bet is Over 0.5 by half-time, whatever the admin
+                    # picked for other first-half alerts.
+                    first_half_mode=(
+                        HT_O05 if cand.strategy_key == "fh_goal" else self.over_first_half_mode
+                    ),
                 )
                 if over_bet:
                     payload["over_bet"] = over_bet
@@ -891,6 +900,12 @@ class Scanner:
                     "leader_live": other_live,
                     "rule": detail.get("rule"),
                     "terms": detail.get("terms") or [],
+                }
+            if cand.strategy_key == "fh_goal":
+                # The first-half Over 0.5 price is in over_bet (ht_o05) above.
+                payload["first_half_goal"] = {
+                    "chance": detail.get("first_half_chance"),
+                    "chance_left": detail.get("chance_left"),
                 }
             if cand.strategy_key == "delta_goal":
                 payload["form_bar"] = detail
@@ -935,6 +950,7 @@ class Scanner:
     def run_once(self) -> int:
         self._refresh_odds_cache()
         self._refresh_tuning()
+        self._refresh_first_half_chances()
         matches = self.client.get_live_fixtures()
         matches.sort(
             key=lambda item: (
@@ -961,6 +977,27 @@ class Scanner:
         if self._cycles % self.config.cleanup_every_cycles == 0:
             self._maybe_cleanup()
         return n
+
+    def _refresh_first_half_chances(self) -> None:
+        """Re-read the watchlist's first-half chances every 10 minutes. Days
+        either side of today (UTC), so a match after midnight is found."""
+        now = time.monotonic()
+        if self._first_half_at and now - self._first_half_at < 600:
+            return
+        self._first_half_at = now
+        if 9 not in self.config.slots:
+            return
+        dsn = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
+        if not dsn:
+            return
+        try:
+            from kalchas_db.watchlist import first_half_chances
+
+            today = datetime.now(UTC).date()
+            days = [today + timedelta(days=offset) for offset in (-1, 0, 1)]
+            self._first_half_chances = first_half_chances(dsn, days)
+        except Exception:
+            logger.exception("failed loading first-half chances")
 
     def _refresh_tuning(self) -> None:
         now = time.monotonic()

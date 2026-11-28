@@ -23,6 +23,7 @@ from kalchas_core.strategies import (
     comeback,
     delta_5min,
     delta_goal,
+    fh_goal,
     kscore,
     pi1,
     pressure_index,
@@ -41,12 +42,13 @@ DEFAULT_THRESHOLDS: dict[int, float] = {
     6: 68.0,  # PI1 (InPlayScanner pressure); alerts start switched off
     7: 60.0,  # K-Score
     8: 0.0,  # Comeback: minimum % chance the favourite avoids defeat
+    9: 80.0,  # 1H goal: % chance of a goal before half-time, from the kickoff price
 }
 
-BOARD_HIDDEN_KEYS: frozenset[str] = frozenset({"pi1", "comeback"})
+BOARD_HIDDEN_KEYS: frozenset[str] = frozenset({"pi1", "comeback", "fh_goal"})
 """Strategy cells computed for admin preview and alert payloads but kept off the
 public board: they never count towards a match being "hot", and the API drops
-them from the board and match panel. Comeback shows on the board as a tag."""
+them from the board and match panel. Comeback and 1H goal show on the board as tags."""
 
 # 2.2 also gated Rule of Three on a minimum shot count before it could fire at
 # all (`strategy_001_rule_of_three/triggers.json`'s `min_shots_on_target`),
@@ -286,6 +288,7 @@ def evaluate_match(
     conditions: dict[int, list] | None = None,
     draw_odds: float | None = None,
     first_half: bool | None = None,
+    first_half_goal_chance: float | None = None,
 ) -> list[AlertCandidate]:
     """Run selected strategy slots; return candidates that cross their threshold."""
     w = weights or WeightSet.defaults()
@@ -416,6 +419,25 @@ def evaluate_match(
                             {"pi1": reading.value, "shots": reading.shots},
                         )
                     )
+
+    if 9 in slots:
+        fh = fh_goal.evaluate(
+            minute=minute,
+            home_goals=home_goals,
+            away_goals=away_goals,
+            chance=first_half_goal_chance,
+            first_half=first_half,
+        )
+        if fh.open and fh.chance is not None and _clears_fire(fh.value, th[9]):
+            candidates.append(
+                AlertCandidate(
+                    9,
+                    "fh_goal",
+                    None,
+                    fh.value,
+                    {"first_half_chance": fh.chance, "chance_left": fh.chance_left},
+                )
+            )
 
     if 8 in slots:
         if p1 is None:
@@ -559,6 +581,7 @@ def board_snapshot(
     conditions: dict[int, list] | None = None,
     draw_odds: float | None = None,
     first_half: bool | None = None,
+    first_half_goal_chance: float | None = None,
 ) -> dict[str, Any]:
     """Continuous strategy + stat lines for the live board (not only alert fires)."""
     w = weights or WeightSet.defaults()
@@ -592,6 +615,13 @@ def board_snapshot(
         first_half=first_half,
         weights=w,
         figures=_comeback_figures(timeline, p1, live_home_odds, live_away_odds),
+    )
+    fh = fh_goal.evaluate(
+        minute=minute,
+        home_goals=home_goals,
+        away_goals=away_goals,
+        chance=first_half_goal_chance,
+        first_half=first_half,
     )
 
     ks = _kindex(
@@ -766,6 +796,19 @@ def board_snapshot(
             "favourite": cb.favourite.value if cb.favourite else None,
             "behind": cb.behind,
             "checks": [check.as_dict() for check in cb.checks],
+        },
+        # A match bet: the same chance on both sides.
+        "fh_goal": {
+            "teams": {
+                side.value: _team_cell(
+                    fh.value,
+                    triggered=fh.open and fh.chance is not None and fh.value >= th[9],
+                    digits=0,
+                )
+                for side in (Side.HOME, Side.AWAY)
+            },
+            "threshold": th[9],
+            "open": fh.open,
         },
     }
 

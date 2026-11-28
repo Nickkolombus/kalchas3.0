@@ -41,6 +41,7 @@ type StrategyConfig = {
   max_fire_minute_1h: number | null;
   once_per_half: boolean;
   post_alerts: boolean;
+  send_tips: boolean;
   market: "goal" | "avoid_defeat";
   enabled: boolean;
   success_window_minutes: number;
@@ -114,6 +115,7 @@ const SETTING_FIELDS = [
   "max_fire_minute_1h",
   "once_per_half",
   "post_alerts",
+  "send_tips",
   "market",
   "enabled",
   "success_window_minutes",
@@ -345,6 +347,7 @@ export function AdminApp() {
             max_fire_minute_1h: row.max_fire_minute_1h,
             once_per_half: row.once_per_half,
             post_alerts: row.post_alerts,
+            send_tips: row.send_tips,
             enabled: row.enabled,
           })),
         }),
@@ -935,6 +938,14 @@ function StrategiesPage({
                   onChange={(e) => onPatch(c.slot, { post_alerts: e.target.checked })}
                 />
                 Post alerts to Telegram, Discord and X (off: results and board only)
+              </label>
+              <label className={`kit-toggle ${changed("send_tips") ? "is-dirty" : ""}`}>
+                <input
+                  type="checkbox"
+                  checked={c.send_tips !== false}
+                  onChange={(e) => onPatch(c.slot, { send_tips: e.target.checked })}
+                />
+                Send to the BFbot tips feed (tips.csv: back Over goals so far + 0.5)
               </label>
             </div>
           </section>

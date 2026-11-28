@@ -52,6 +52,16 @@ MONTH = text(
 
 FIRST_DAY = text("SELECT MIN(day) AS day FROM watchlist_days")
 
+FIRST_HALF_CHANCES = text(
+    """
+    SELECT m->>'match_id' AS match_id, (m->'first_half'->>'chance')::float AS chance
+    FROM watchlist_days d, jsonb_array_elements(d.payload->'matches') AS m
+    WHERE d.day = ANY(:days)
+      AND jsonb_typeof(d.payload->'matches') = 'array'
+      AND m->'first_half'->>'chance' IS NOT NULL
+    """
+)
+
 
 def _doc(value: Any) -> dict[str, Any] | None:
     if isinstance(value, str):
@@ -112,6 +122,14 @@ def load_watchlist_month(dsn: str, start: date, end: date) -> list[dict[str, Any
     with sync_engine(dsn).connect() as conn:
         rows = conn.execute(MONTH, {"start": start, "end": end}).mappings().all()
     return [{"day": r["day"].isoformat(), "summary": _doc(r["summary"]) or {}} for r in rows]
+
+
+def first_half_chances(dsn: str, days: list[date]) -> dict[str, float]:
+    """match id -> chance (0-1) of a goal before half-time, as the board's
+    "1H goal" tag reads it, for every watchlist match on these days."""
+    with sync_engine(dsn).connect() as conn:
+        rows = conn.execute(FIRST_HALF_CHANCES, {"days": list(days)}).mappings().all()
+    return {str(r["match_id"]): float(r["chance"]) for r in rows if r["match_id"]}
 
 
 def first_watchlist_day(dsn: str) -> str | None:

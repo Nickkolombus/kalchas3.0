@@ -83,3 +83,59 @@ def test_goal_strategy_alerts_still_post(monkeypatch) -> None:
     assert payload["market"] == "goal"
     assert "post" not in payload
     assert delivery_status_for(payload) == "pending"
+
+
+def _first_half_match() -> LiveMatch:
+    match = _match()
+    return LiveMatch(
+        match_id="9",
+        home_team="Borac",
+        away_team="Atalanta",
+        home_team_id=1,
+        away_team_id=2,
+        minute=6,
+        home_score=0,
+        away_score=0,
+        status_short="1H",
+        league_name="Conference League",
+        raw=match.raw,
+    )
+
+
+def test_first_half_goal_alert_is_a_match_bet_graded_on_ht_over_0_5(monkeypatch) -> None:
+    candidate = AlertCandidate(
+        9, "fh_goal", None, 83.0, {"first_half_chance": 83.0, "chance_left": 79.5}
+    )
+    monkeypatch.setattr("kalchas_scanner.loop.evaluate_match", lambda *a, **k: [candidate])
+    scanner = Scanner(
+        client=_Client(),  # type: ignore[arg-type]
+        sink=MemoryAlertSink(),
+        persist=MemoryMatchPersist(),
+    )
+    scanner.over_first_half_mode = "ft_o15"
+    emitted = scanner.process_match(_first_half_match())
+    assert len(emitted) == 1
+    payload = emitted[0]
+    assert payload["team"] is None
+    assert payload["market"] == "goal"
+    assert payload["first_half_goal"] == {"chance": 83.0, "chance_left": 79.5}
+    # The admin's first-half choice is FT Over +1.5, but 1H goal's bet is HT Over 0.5.
+    assert payload["over_bet"]["primary"] == "ht_o05"
+
+
+def test_scanner_passes_the_watchlist_chance_to_the_runner(monkeypatch) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake(*args, **kwargs):
+        seen.update(kwargs)
+        return []
+
+    monkeypatch.setattr("kalchas_scanner.loop.evaluate_match", fake)
+    scanner = Scanner(
+        client=_Client(),  # type: ignore[arg-type]
+        sink=MemoryAlertSink(),
+        persist=MemoryMatchPersist(),
+    )
+    scanner._first_half_chances["9"] = 0.84
+    scanner.process_match(_first_half_match())
+    assert seen["first_half_goal_chance"] == 0.84

@@ -37,9 +37,11 @@ LIST_OPEN_IN_WINDOW = text(
            a.home_team, a.away_team, a.created_at
     FROM alerts a
     LEFT JOIN alert_outcomes o ON o.alert_id = a.id
+    LEFT JOIN strategy_rules r ON r.strategy_slot = a.strategy_slot
     WHERE a.created_at >= :cutoff
       AND a.created_at >= :max_age
       AND o.alert_id IS NULL
+      AND COALESCE(r.send_tips, TRUE)
     ORDER BY a.created_at ASC
     """
 )

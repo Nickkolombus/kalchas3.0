@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from kalchas_core.alert_outcomes import match_is_terminal
@@ -69,6 +70,7 @@ def _snapshot_row(
     events: list[dict[str, Any]] | None = None,
     home_team_form: TeamForm | None = None,
     away_team_form: TeamForm | None = None,
+    first_half_goal_chance: float | None = None,
 ) -> dict[str, Any] | None:
     if not history:
         return None
@@ -99,6 +101,7 @@ def _snapshot_row(
         red_cards=red,
         conditions=conditions,
         draw_odds=kickoff_draw_odds(odds_data),
+        first_half_goal_chance=first_half_goal_chance,
     )
     status = board.get("strategy_status") or {}
     return {
@@ -142,6 +145,12 @@ def preview_live_matches(
     slot = SLOT_BY_KEY.get(strategy_key)
     if slot is not None and conditions_overlay is not None:
         preview_conditions[slot] = list(conditions_overlay)
+    first_half: dict[str, float] = {}
+    if strategy_key == "fh_goal":
+        from kalchas_db.watchlist import first_half_chances
+
+        today = datetime.now(UTC).date()
+        first_half = first_half_chances(dsn, [today + timedelta(days=d) for d in (-1, 0, 1)])
     live = [
         row
         for row in list_live_matches_sync(dsn)
@@ -170,6 +179,7 @@ def preview_live_matches(
         forms = {
             "home_team_form": team_form_for_board(dsn, row.get("home_team_id"), fetch=False),
             "away_team_form": team_form_for_board(dsn, row.get("away_team_id"), fetch=False),
+            "first_half_goal_chance": first_half.get(match_key),
         }
         preview = _snapshot_row(
             row,
