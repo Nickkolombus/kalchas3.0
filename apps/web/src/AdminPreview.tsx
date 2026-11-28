@@ -1,13 +1,54 @@
 import { useEffect, useState } from "react";
 import type { ExtraCondition } from "./AdminConditions";
 
+type TermCheck = {
+  key: string;
+  label: string;
+  passed: boolean;
+  value: number | null;
+  need: string;
+};
+
 type CellPair = {
   home: number;
   away: number;
   home_triggered?: boolean;
   away_triggered?: boolean;
   match?: number | null;
+  /** Comeback: the kickoff favourite, whether it is one goal down, and its side's terms. */
+  favourite?: "home" | "away" | null;
+  behind?: boolean | null;
+  checks?: TermCheck[] | null;
 };
+
+function TermChecklist({ cell, home, away }: { cell: CellPair; home: string; away: string }) {
+  if (cell.checks == null) return null;
+  if (!cell.favourite) {
+    return <p className="admin-hint admin-preview-terms-note">No kickoff favourite (no prices, or level).</p>;
+  }
+  const team = cell.favourite === "home" ? home : away;
+  const rule = cell.favourite === "home" ? "Home to comeback" : "Visitors to comeback";
+  const passed = cell.checks.filter((c) => c.passed).length;
+  return (
+    <div className="admin-preview-terms">
+      <p className="admin-preview-terms-head">
+        <strong>{rule}</strong> · favourite {team} · {cell.behind ? "one goal down" : "not one goal down"} ·{" "}
+        {passed}/{cell.checks.length} terms pass
+      </p>
+      <ul>
+        {cell.checks.map((c) => (
+          <li key={c.key} className={c.passed ? "is-pass" : "is-fail"}>
+            <span aria-hidden="true">{c.passed ? "✓" : "✗"}</span>
+            <span>{c.label}</span>
+            <span className="admin-preview-terms-num">
+              {c.value == null ? "no data" : Number(c.value.toFixed(2))} {c.need}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export type PreviewMatch = {
   match_id: string;
@@ -186,6 +227,7 @@ export function AdminPreview({
               triggered={selected.strategy.away_triggered}
             />
           </div>
+          <TermChecklist cell={selected.strategy} home={selected.home_team} away={selected.away_team} />
           <div className="admin-preview-k">
             <span>K·idx</span>
             <div className="admin-preview-cell">

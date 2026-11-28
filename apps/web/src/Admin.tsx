@@ -21,6 +21,10 @@ type WeightRow = {
   step: number;
   description: string;
   suggested?: string;
+  /** Subtab this setting sits under (e.g. one per side); "" for none. */
+  group?: string;
+  /** Set on an on/off switch (0/1): the key of the setting it turns on. */
+  toggle_for?: string;
 };
 
 type StrategyConfig = {
@@ -1032,48 +1036,11 @@ function StrategiesPage({
                   </button>
                 </div>
                 <pre className="admin-eq">{c.equation}</pre>
-                {c.weights.map((weight) => {
-                  const suggested = weight.suggested || String(weight.default);
-                  return (
-                    <label key={weight.key} className="admin-slider">
-                      <span>
-                        {weight.label}
-                        <small>{weight.current}</small>
-                      </span>
-                      <div className="admin-slider-controls">
-                        <input
-                          type="range"
-                          min={weight.min}
-                          max={weight.max}
-                          step={weight.step}
-                          value={weight.current}
-                          onChange={(e) => onPatchWeight(c.key, weight.key, Number(e.target.value))}
-                          onMouseUp={(e) => onSaveWeight(c.key, weight.key, Number(e.currentTarget.value))}
-                          onTouchEnd={(e) => onSaveWeight(c.key, weight.key, Number(e.currentTarget.value))}
-                        />
-                        <input
-                          type="number"
-                          min={weight.min}
-                          max={weight.max}
-                          step={weight.step}
-                          value={weight.current}
-                          onChange={(e) => onPatchWeight(c.key, weight.key, Number(e.target.value))}
-                          onBlur={(e) => onSaveWeight(c.key, weight.key, Number(e.currentTarget.value))}
-                        />
-                      </div>
-                      <small>
-                        {weight.description}
-                        {suggested ? (
-                          <>
-                            {" "}
-                            <span className="admin-suggested">Suggested: {suggested}</span>
-                          </>
-                        ) : null}
-                        {weight.current !== weight.default ? ` · default ${weight.default}` : ""}
-                      </small>
-                    </label>
-                  );
-                })}
+                <WeightList
+                  weights={c.weights}
+                  onPatch={(key, value) => onPatchWeight(c.key, key, value)}
+                  onSave={(key, value) => onSaveWeight(c.key, key, value)}
+                />
               </div>
               <div className="admin-weights-aside">
                 <AdminPreview
@@ -1097,6 +1064,128 @@ function StrategiesPage({
         />
       </div>
     </div>
+  );
+}
+
+/* ---------------------------------------------------------------- formula weights */
+
+function WeightSlider({
+  weight,
+  toggle,
+  onPatch,
+  onSave,
+}: {
+  weight: WeightRow;
+  toggle?: WeightRow;
+  onPatch: (key: string, value: number) => void;
+  onSave: (key: string, value: number) => void;
+}) {
+  const suggested = weight.suggested || String(weight.default);
+  const on = toggle ? toggle.current >= 0.5 : true;
+  return (
+    <div className={`admin-slider ${on ? "" : "is-off"}`}>
+      <span>
+        {toggle ? (
+          <label className="admin-slider-switch">
+            <input
+              type="checkbox"
+              checked={on}
+              onChange={(e) => {
+                const value = e.target.checked ? 1 : 0;
+                onPatch(toggle.key, value);
+                onSave(toggle.key, value);
+              }}
+            />
+            {weight.label}
+          </label>
+        ) : (
+          weight.label
+        )}
+        <small>{on ? weight.current : "off"}</small>
+      </span>
+      <div className="admin-slider-controls">
+        <input
+          type="range"
+          min={weight.min}
+          max={weight.max}
+          step={weight.step}
+          value={weight.current}
+          disabled={!on}
+          aria-label={weight.label}
+          onChange={(e) => onPatch(weight.key, Number(e.target.value))}
+          onMouseUp={(e) => onSave(weight.key, Number(e.currentTarget.value))}
+          onTouchEnd={(e) => onSave(weight.key, Number(e.currentTarget.value))}
+        />
+        <input
+          type="number"
+          min={weight.min}
+          max={weight.max}
+          step={weight.step}
+          value={weight.current}
+          disabled={!on}
+          aria-label={`${weight.label} value`}
+          onChange={(e) => onPatch(weight.key, Number(e.target.value))}
+          onBlur={(e) => onSave(weight.key, Number(e.currentTarget.value))}
+        />
+      </div>
+      <small>
+        {weight.description}
+        {suggested ? (
+          <>
+            {" "}
+            <span className="admin-suggested">Suggested: {suggested}</span>
+          </>
+        ) : null}
+        {weight.current !== weight.default ? ` · default ${weight.default}` : ""}
+        {toggle && toggle.current !== toggle.default ? ` · ${toggle.default >= 0.5 ? "on" : "off"} by default` : ""}
+      </small>
+    </div>
+  );
+}
+
+/** A strategy's settings: ungrouped ones first, then one subtab per group. */
+function WeightList({
+  weights,
+  onPatch,
+  onSave,
+}: {
+  weights: WeightRow[];
+  onPatch: (key: string, value: number) => void;
+  onSave: (key: string, value: number) => void;
+}) {
+  const toggles = new Map(weights.filter((w) => w.toggle_for).map((w) => [w.toggle_for as string, w]));
+  const rows = weights.filter((w) => !w.toggle_for);
+  const groups = [...new Set(rows.map((w) => w.group || "").filter(Boolean))];
+  const [tab, setTab] = useState<string>("");
+  const active = groups.includes(tab) ? tab : groups[0] || "";
+  const slider = (w: WeightRow) => (
+    <WeightSlider key={w.key} weight={w} toggle={toggles.get(w.key)} onPatch={onPatch} onSave={onSave} />
+  );
+  return (
+    <>
+      {rows.filter((w) => !w.group).map(slider)}
+      {groups.length > 0 ? (
+        <div className="admin-weight-tabs">
+          <div className="rc-tabs admin-weight-tablist" role="tablist" aria-label="Side">
+            {groups.map((g) => (
+              <button
+                key={g}
+                type="button"
+                role="tab"
+                aria-selected={g === active}
+                className={g === active ? "is-on" : ""}
+                onClick={() => setTab(g)}
+              >
+                {g}
+              </button>
+            ))}
+          </div>
+          <div role="tabpanel" aria-label={active}>
+            {rows.filter((w) => w.group === active).map(slider)}
+          </div>
+        </div>
+      ) : null}
+    </>
   );
 }
 

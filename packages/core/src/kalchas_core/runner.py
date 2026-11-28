@@ -185,6 +185,28 @@ def _condition_match(
     )
 
 
+def _comeback_figures(
+    timeline: MatchTimeline,
+    p1: Any,
+    live_home_odds: float | None,
+    live_away_odds: float | None,
+) -> dict[Side, dict[str, float | None]]:
+    """Each team's figures for Comeback's terms."""
+    snap = timeline.current
+
+    def _side(side: Side) -> dict[str, float | None]:
+        team = snap.team(side) if snap is not None else None
+        return {
+            "live_odds": live_home_odds if side is Side.HOME else live_away_odds,
+            "shots_on_target": float(team.shots_on_target) if team is not None else None,
+            "dangerous_attacks": float(team.dangerous_attacks) if team is not None else None,
+            "possession": float(team.possession) if team is not None else None,
+            "pi1": float(p1.team(side).value) if p1 is not None else None,
+        }
+
+    return {Side.HOME: _side(Side.HOME), Side.AWAY: _side(Side.AWAY)}
+
+
 def _extra_ok(conditions: Any, slot: int, side: Side, match: ConditionMatch | None) -> bool:
     if match is None:
         return True
@@ -396,6 +418,8 @@ def evaluate_match(
                     )
 
     if 8 in slots:
+        if p1 is None:
+            p1 = pi1.evaluate(timeline, weights=w)
         cb = comeback.evaluate(
             minute=minute,
             home_goals=home_goals,
@@ -405,6 +429,7 @@ def evaluate_match(
             away_odds=away_odds,
             first_half=first_half,
             weights=w,
+            figures=_comeback_figures(timeline, p1, live_home_odds, live_away_odds),
         )
         if cb.triggering_team is not None and _clears_fire(cb.trigger_value, th[8]):
             side = cb.triggering_team
@@ -414,7 +439,11 @@ def evaluate_match(
                     "comeback",
                     side,
                     cb.trigger_value,
-                    {"avoid_defeat_chance": cb.chance},
+                    {
+                        "avoid_defeat_chance": cb.chance,
+                        "rule": side.value,
+                        "terms": [check.as_dict() for check in cb.checks],
+                    },
                 )
             )
 
@@ -562,6 +591,7 @@ def board_snapshot(
         away_odds=away_odds,
         first_half=first_half,
         weights=w,
+        figures=_comeback_figures(timeline, p1, live_home_odds, live_away_odds),
     )
 
     ks = _kindex(
@@ -733,6 +763,9 @@ def board_snapshot(
                 for side in (Side.HOME, Side.AWAY)
             },
             "threshold": th[8],
+            "favourite": cb.favourite.value if cb.favourite else None,
+            "behind": cb.behind,
+            "checks": [check.as_dict() for check in cb.checks],
         },
     }
 

@@ -29,6 +29,10 @@ class WeightSpec:
     step: float
     description: str = ""
     suggested: str = ""
+    group: str = ""
+    """Shown under a subtab of this name in the admin formula (e.g. one per side)."""
+    toggle_for: str = ""
+    """Set on an on/off switch (0 or 1): the key of the setting it turns on."""
 
     def clamp(self, value: float) -> float:
         """Constrain a proposed value to this coefficient's registered bounds."""
@@ -175,19 +179,18 @@ STRATEGY_INFO: Mapping[str, StrategyInfo] = MappingProxyType(
             name="Comeback ↺",
             short="↺",
             equation=(
-                "Gate: the kickoff favourite (price <= max_favourite_odds) is exactly 1 goal down\n"
-                "Value = the favourite's chance to avoid defeat from here, %\n"
-                "        (kickoff prices x goals still to come x score tilt)\n"
+                "Gate: the kickoff favourite is exactly 1 goal down\n"
+                "and every term switched on under its side's tab passes\n"
+                "Value = its chance to avoid defeat from here, %\n"
                 "Settles at full time: a draw or better for the favourite lands"
             ),
             blurb=(
                 "Lay-the-leader, mirroring the two BFbot rules: 'Home comeback (LAY AWAY)' "
                 "when the trailing favourite is at home, 'Away to comeback (LAY HOME)' when "
-                "it is away. Each rule's filters are extra conditions marked 'Trigger team "
-                "is home' or 'is away', so only that side's set is checked. It settles on "
-                "the result: it lands when the favourite draws or wins. Shows on the board "
-                "as a ↺ tag only, and its alerts stay off the channels until 'Post alerts' "
-                "is on."
+                "it is away. Each side has its own terms under its tab; only the trailing "
+                "favourite's side is checked. It lands when the favourite draws or wins. "
+                "Shows on the board as a ↺ tag only, and its alerts stay off the channels "
+                "until 'Post alerts' is on."
             ),
         ),
     }
@@ -196,6 +199,126 @@ STRATEGY_INFO: Mapping[str, StrategyInfo] = MappingProxyType(
 
 def _specs(*specs: WeightSpec) -> tuple[WeightSpec, ...]:
     return specs
+
+
+# Comeback's terms, one set per side of the trailing favourite. Each tuple is
+# (term, label, min, max, step, description); the defaults come from the
+# user's two BFbot rules, below.
+_COMEBACK_TERMS: tuple[tuple[str, str, float, float, float, str], ...] = (
+    (
+        "max_kickoff",
+        "Favourite's kickoff price, at most",
+        1.01,
+        3.0,
+        0.01,
+        "Priced this or shorter at kickoff, and shorter than the other side.",
+    ),
+    (
+        "max_leader_live",
+        "Leader's live price, at most",
+        1.01,
+        10.0,
+        0.01,
+        "The leading team's live 1X2 price, fetched in the last 3 minutes; with no "
+        "fresh price this fails.",
+    ),
+    ("min_sot", "Shots on target, at least", 0, 20, 1, "The favourite's, whole match."),
+    (
+        "sot_margin",
+        "Shots on target, at least the leader's +",
+        -5,
+        10,
+        1,
+        "Favourite's shots on target >= leader's + this.",
+    ),
+    (
+        "da_margin",
+        "Dangerous attacks, more than the leader's +",
+        -20,
+        50,
+        1,
+        "Favourite's dangerous attacks > leader's + this. 0 is simply more.",
+    ),
+    ("min_possession", "Possession %, at least", 0, 100, 1, "The favourite's, whole match."),
+    (
+        "possession_margin",
+        "Possession %, more than the leader's +",
+        -20,
+        60,
+        1,
+        "Favourite's possession > leader's + this.",
+    ),
+    ("min_pi1", "PI1, at least", 0, 200, 1, "The favourite's PI1 (last 10 minutes)."),
+    (
+        "pi1_margin",
+        "PI1, more than the leader's +",
+        -50,
+        150,
+        1,
+        "Favourite's PI1 > leader's + this.",
+    ),
+)
+
+# side -> term -> (default value, on by default). "Home comeback (LAY AWAY)" and
+# "Away to comeback (LAY HOME)"; a term a rule does not use starts off, at the
+# other rule's value.
+_COMEBACK_DEFAULTS: dict[str, dict[str, tuple[float, bool]]] = {
+    "home": {
+        "max_kickoff": (1.78, True),
+        "max_leader_live": (2.4, True),
+        "min_sot": (4, False),
+        "sot_margin": (2, False),
+        "da_margin": (0, True),
+        "min_possession": (62, False),
+        "possession_margin": (8, True),
+        "min_pi1": (68, True),
+        "pi1_margin": (30, False),
+    },
+    "away": {
+        "max_kickoff": (1.73, True),
+        "max_leader_live": (2.4, True),
+        "min_sot": (4, True),
+        "sot_margin": (2, True),
+        "da_margin": (0, True),
+        "min_possession": (62, True),
+        "possession_margin": (8, False),
+        "min_pi1": (68, True),
+        "pi1_margin": (30, True),
+    },
+}
+
+COMEBACK_GROUPS: Mapping[str, str] = MappingProxyType(
+    {"home": "Home to comeback", "away": "Visitors to comeback"}
+)
+"""Comeback's sides and the subtab each one's terms sit under."""
+
+COMEBACK_ALWAYS_ON: frozenset[str] = frozenset({"max_kickoff"})
+"""Terms with no on/off switch: the favourite must always be under its price."""
+
+
+def _comeback_specs() -> tuple[WeightSpec, ...]:
+    out: list[WeightSpec] = []
+    for side, group in COMEBACK_GROUPS.items():
+        for term, label, lo, hi, step, description in _COMEBACK_TERMS:
+            default, on = _COMEBACK_DEFAULTS[side][term]
+            key = f"{side}_{term}"
+            out.append(
+                WeightSpec(key, label, float(default), lo, hi, step, description, group=group)
+            )
+            if term not in COMEBACK_ALWAYS_ON:
+                out.append(
+                    WeightSpec(
+                        f"{key}_on",
+                        "On",
+                        1.0 if on else 0.0,
+                        0.0,
+                        1.0,
+                        1.0,
+                        group=group,
+                        toggle_for=key,
+                    )
+                )
+    return tuple(out)
 
 
 REGISTRY: Mapping[str, tuple[WeightSpec, ...]] = MappingProxyType(
@@ -521,19 +644,7 @@ REGISTRY: Mapping[str, tuple[WeightSpec, ...]] = MappingProxyType(
                 "Times the match possession so far. InPlayScanner uses 0.2 (possession / 5).",
             ),
         ),
-        "comeback": _specs(
-            WeightSpec(
-                "max_favourite_odds",
-                "Favourite's kickoff price, at most",
-                1.78,
-                1.01,
-                3.0,
-                0.01,
-                "The trailing team must have been priced this or shorter at kickoff, "
-                "and shorter than the other side. The widest of the two BFbot rules "
-                "(home 1.78); each side's own cap is a condition.",
-            ),
-        ),
+        "comeback": _comeback_specs(),
     }
 )
 

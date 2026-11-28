@@ -3272,3 +3272,76 @@
 .res-neg {
   color: var(--bad);
 }
+
+/* Formula settings split by group (Comeback: one tab per side). */
+.admin-weight-tabs {
+  margin-top: 0.4rem;
+}
+
+.admin-weight-tablist {
+  margin-bottom: 0.9rem;
+}
+
+.admin-slider-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  cursor: pointer;
+  color: var(--text-2);
+}
+
+.admin-slider-switch input {
+  accent-color: var(--accent);
+}
+
+.admin-slider.is-off .admin-slider-controls,
+.admin-slider.is-off > small {
+  opacity: 0.45;
+}
+
+/* Comeback's live preview: the trailing favourite's terms, pass or fail. */
+.admin-preview-terms {
+  margin: 0.9rem 0 0.4rem;
+  font-size: 0.78rem;
+}
+
+.admin-preview-terms-head {
+  margin: 0 0 0.45rem;
+  color: var(--muted);
+}
+
+.admin-preview-terms-head strong {
+  color: var(--text);
+}
+
+.admin-preview-terms ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.admin-preview-terms li {
+  display: grid;
+  grid-template-columns: 1rem 1fr auto;
+  gap: 0.5rem;
+  color: var(--text-2);
+}
+
+.admin-preview-terms li.is-pass > span:first-child {
+  color: var(--accent);
+}
+
+.admin-preview-terms li.is-fail > span:first-child {
+  color: var(--bad);
+}
+
+.admin-preview-terms-num {
+  font-family: var(--font-mono);
+  color: var(--muted);
+}
+
+.admin-preview-terms-note {
+  margin-top: 0.8rem;
+}

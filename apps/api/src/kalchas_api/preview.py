@@ -51,6 +51,10 @@ def _cell_pair(block: dict[str, Any] | None) -> dict[str, Any]:
         "home_triggered": bool(home.get("triggered")),
         "away_triggered": bool(away.get("triggered")),
         "match": (block or {}).get("match"),
+        # Comeback only: the trailing-favourite side's terms, pass or fail.
+        "favourite": (block or {}).get("favourite"),
+        "behind": (block or {}).get("behind"),
+        "checks": (block or {}).get("checks"),
     }
 
 

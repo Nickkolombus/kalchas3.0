@@ -193,4 +193,6 @@ class TestRegistryIntegrity:
             "step",
             "description",
             "suggested",
+            "group",
+            "toggle_for",
         }

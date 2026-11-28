@@ -889,6 +889,8 @@ class Scanner:
                     "leader_kickoff": other_ko,
                     "favourite_live": own_live,
                     "leader_live": other_live,
+                    "rule": detail.get("rule"),
+                    "terms": detail.get("terms") or [],
                 }
             if cand.strategy_key == "delta_goal":
                 payload["form_bar"] = detail

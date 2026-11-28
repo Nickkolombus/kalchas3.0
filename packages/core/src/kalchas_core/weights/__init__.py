@@ -196,6 +196,8 @@ class WeightSet:
                 "step": spec.step,
                 "description": spec.description,
                 "suggested": spec.suggested or str(spec.default),
+                "group": spec.group,
+                "toggle_for": spec.toggle_for,
             }
             for spec in REGISTRY[strategy]
         ]
