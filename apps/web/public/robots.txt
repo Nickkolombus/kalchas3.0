@@ -1,5 +1,11 @@
 User-agent: *
 Disallow: /admin
-Disallow: /api/
+# Pages render from the rest of /api, so Google must be able to fetch it
+# (blocking it made match pages look empty and get reported as 404).
+# The JSON carries X-Robots-Tag: noindex, so it is never indexed itself.
+Disallow: /api/admin/
+Disallow: /api/visit/
+Disallow: /api/push/
+Disallow: /api/webhooks/
 
 Sitemap: https://kalchas.live/sitemap.xml

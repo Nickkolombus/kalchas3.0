@@ -42,3 +42,12 @@ def test_known_routes(path: str) -> None:
 )
 def test_unknown_routes(path: str) -> None:
     assert not _is_spa_route(path)
+
+
+def test_api_json_is_noindex_but_pages_are_not() -> None:
+    from fastapi.testclient import TestClient
+    from kalchas_api.app import app
+
+    client = TestClient(app)
+    assert client.get("/api/admin/alert-templates").headers.get("X-Robots-Tag") == "noindex"
+    assert "X-Robots-Tag" not in client.get("/health").headers

@@ -62,6 +62,15 @@ app = FastAPI(
 )
 
 
+@app.middleware("http")
+async def noindex_api(request: Request, call_next):  # type: ignore[no-untyped-def]
+    """Crawlers may fetch /api (pages render from it) but must not index the JSON."""
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["X-Robots-Tag"] = "noindex"
+    return response
+
+
 class HealthResponse(BaseModel):
     status: str
     core_version: str
