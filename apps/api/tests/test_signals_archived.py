@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from kalchas_api.signals import stored_alert_signal
+from datetime import UTC, datetime
+
+from kalchas_api.signals import confirmed_at, stored_alert_signal
 
 
 def test_stored_confirmed_outcome_is_used() -> None:
@@ -34,3 +36,13 @@ def test_counter_scored_gets_opponent_side() -> None:
 def test_no_stored_outcome_falls_through() -> None:
     assert stored_alert_signal({"team": "home"}) is None
     assert stored_alert_signal({"outcome_state": "Pending"}) is None
+
+
+def test_confirmed_at_only_for_a_settled_goal() -> None:
+    at = datetime(2026, 12, 1, 22, 41, tzinfo=UTC)
+    settled = {"outcome_state": "Confirmed", "outcome_at": at}
+    assert confirmed_at(settled, "confirmed") == at.isoformat()
+    # The strip can read a goal before the scanner settles it: no time yet.
+    assert confirmed_at({"outcome_state": None, "outcome_at": None}, "confirmed") is None
+    assert confirmed_at({"outcome_state": "Expired", "outcome_at": at}, "no_goal") is None
+    assert confirmed_at({"outcome_state": "Expired", "outcome_at": at}, "counter_scored") is None

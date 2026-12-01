@@ -61,7 +61,8 @@ LIST_RECENT = text(
     SELECT a.id, a.match_id, a.strategy_slot, a.strategy_key, a.team, a.value,
            a.minute, a.score, a.home_team, a.away_team, a.payload,
            a.delivery_status, a.created_at,
-           o.state AS outcome_state, o.detail AS outcome_detail
+           o.state AS outcome_state, o.detail AS outcome_detail,
+           o.evaluated_at AS outcome_at
     FROM alerts a
     LEFT JOIN alert_outcomes o ON o.alert_id = a.id
     WHERE a.delivery_status IS DISTINCT FROM 'silent'

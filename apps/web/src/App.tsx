@@ -133,6 +133,8 @@ type RecentAlert = {
   opponent_side?: string | null;
   delivery_status?: string;
   created_at: string;
+  /** When the scanner settled it as a goal; only on a confirmed signal. */
+  confirmed_at?: string | null;
   current_score?: string | null;
   current_minute?: number | null;
   current_status?: string | null;
@@ -1865,7 +1867,16 @@ function SignalRow({
     return ta - tb;
   });
   const sentAt = clockTime(latest?.created_at);
-  const latestAgo = agoText(latest?.created_at);
+  // Open: when it fired and how long ago. Goal: when it fired and when the goal
+  // was confirmed. Any other ending: no time line at all.
+  let meta: string | null = null;
+  if (sentAt && kind === "monitoring") {
+    const latestAgo = agoText(latest?.created_at);
+    meta = `Triggered ${sentAt}${latestAgo ? ` · ${latestAgo}` : ""}`;
+  } else if (sentAt && kind === "confirmed") {
+    const confirmedAt = clockTime(headline.confirmed_at);
+    meta = `Triggered ${sentAt}${confirmedAt ? ` · Confirmed ${confirmedAt}` : ""}`;
+  }
   const progress = signalProgress({
     ...oldest,
     current_score: primary.current_score || oldest.current_score,
@@ -1895,29 +1906,17 @@ function SignalRow({
         <div className="signal-lines">
           {lines.map((alert) => {
             const clip = triggerClip(alert);
-            const ago = agoText(alert.created_at);
             return (
               <div key={alert.id} className="signal-line">
                 {clip ? <span className="signal-line-team">{clip} </span> : null}
                 {STRATEGY_CARD[alert.strategy] || alert.strategy}
                 <span className="signal-sep"> · </span>
                 <span className="signal-value">{fmtAlertValue(alert)}</span>
-                {ago ? (
-                  <>
-                    <span className="signal-sep"> · </span>
-                    <span className="signal-ago">{ago}</span>
-                  </>
-                ) : null}
               </div>
             );
           })}
         </div>
-        {sentAt ? (
-          <div className="signal-meta">
-            Triggered {sentAt}
-            {latestAgo ? ` · ${latestAgo}` : ""}
-          </div>
-        ) : null}
+        {meta ? <div className="signal-meta">{meta}</div> : null}
       </div>
       <SignalPunch alert={headline} />
     </article>

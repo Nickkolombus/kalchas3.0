@@ -624,10 +624,6 @@ body {
   font-family: var(--font-mono);
 }
 
-.signal-ago {
-  color: var(--muted);
-}
-
 .signal-meta {
   margin-top: 0.16rem;
   color: var(--muted);

@@ -40,6 +40,7 @@ from kalchas_api.contact import public_router as contact_public_router
 from kalchas_api.push import router as push_router
 from kalchas_api.recap import router as recap_router
 from kalchas_api.signals import (
+    confirmed_at,
     goals_from_events,
     public_alert_signal,
     stored_alert_signal,
@@ -355,6 +356,7 @@ class RecentAlertOut(BaseModel):
     goal_minute: int | None = None
     opponent_side: str | None = None
     created_at: str
+    confirmed_at: str | None = None
     current_score: str | None = None
     current_minute: int | None = None
     current_status: str | None = None
@@ -973,6 +975,7 @@ def _build_live_response() -> LiveResponse:
                         if hasattr(row["created_at"], "isoformat")
                         else str(row["created_at"])
                     ),
+                    confirmed_at=confirmed_at(row, signal.kind),
                     current_score=str(current_score) if current_score else None,
                     current_minute=int(current_minute) if current_minute is not None else None,
                     current_status=str(status_short) if status_short else None,

@@ -110,3 +110,17 @@ def goals_from_events(events: list[Any]) -> list[GoalEvent]:
             continue
         out.append(GoalEvent(minute=int(event.minute), side=str(event.side or "")))
     return out
+
+
+def confirmed_at(row: dict[str, Any], kind: str) -> str | None:
+    """When the scanner settled this signal as a goal, for a signal the strip shows as one.
+
+    ``None`` while the strip already reads it as a goal but the scanner hasn't
+    written the settled result yet, and for every other outcome.
+    """
+    if kind != "confirmed" or row.get("outcome_state") != PUBLIC_CONFIRMED:
+        return None
+    at = row.get("outcome_at")
+    if isinstance(at, datetime):
+        return at.isoformat()
+    return str(at) if at else None
