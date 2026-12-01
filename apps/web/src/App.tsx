@@ -1147,6 +1147,30 @@ function stratCellText(
   return cell?.delivered ? FORM_BAR_DONE : fmtStrat(cell?.value, digits, extras);
 }
 
+/**
+ * Shade for one team's xG: full white only while xG is above the goals that team
+ * has scored (the chances still "owe" a goal), dim otherwise.
+ */
+function xgStepClass(match: LiveMatch, side: BoardSide, value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return " is-strat-step-83";
+  const [home, away] = parseScore(match.score);
+  const goals = side === "home" ? home : away;
+  return value > goals ? "" : " is-strat-step-83";
+}
+
+/** Shade for a strategy or xG value on the board. */
+function cellStepClass(
+  match: LiveMatch,
+  key: string,
+  side: BoardSide,
+  value: number | null | undefined,
+  threshold?: number | null,
+  triggered?: boolean,
+): string {
+  if (key === "xg") return xgStepClass(match, side, value);
+  return stratValueStepClass(key, value, threshold, triggered);
+}
+
 /** Board text for one strategy cell; Form Bar swaps a negative gap for a word. */
 /** The band block for a column: strategies from strategy_status, xG from its stat line. */
 function stratBlock(match: LiveMatch, key: string): StrategyBlock | undefined {
@@ -1220,13 +1244,13 @@ function StratCell({
       >
         <div className="band">
           <div
-            className={`band-line team-row${fires && home?.triggered ? " trig" : ""}${stratValueStepClass(col.key, home?.value, block?.threshold, fires && home?.triggered)}`}
+            className={`band-line team-row${fires && home?.triggered ? " trig" : ""}${cellStepClass(match, col.key, "home", home?.value, block?.threshold, fires && home?.triggered)}`}
           >
             <span className="tag">H</span>
             <span className="val">{cellText(col.key, home, col.digits, extras)}</span>
           </div>
           <div
-            className={`band-line team-row${fires && away?.triggered ? " trig" : ""}${stratValueStepClass(col.key, away?.value, block?.threshold, fires && away?.triggered)}`}
+            className={`band-line team-row${fires && away?.triggered ? " trig" : ""}${cellStepClass(match, col.key, "away", away?.value, block?.threshold, fires && away?.triggered)}`}
           >
             <span className="tag">A</span>
             <span className="val">{cellText(col.key, away, col.digits, extras)}</span>
@@ -2051,7 +2075,7 @@ function mobileStrat(
   const word = text === FORM_BAR_DONE || text === FORM_BAR_AHEAD ? " is-word" : "";
   return {
     text,
-    cls: trig ? " is-trig" : `${stratValueStepClass(col.key, cell?.value, block?.threshold, false)}${word}`,
+    cls: trig ? " is-trig" : `${cellStepClass(match, col.key, side, cell?.value, block?.threshold, false)}${word}`,
   };
 }
 
