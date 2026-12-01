@@ -16,8 +16,7 @@ export function BrandIdentity({ heading = true, children }: { heading?: boolean;
         <p className="brand">Kalchas</p>
         <Title className="hero-title">Live Match Intelligence</Title>
         <p className="lede">
-          Live board of pressure and goal signals, free on this site. Free Telegram: Mon-Thu GMT, one alert per hour.
-          Every fire goes to the full feed.
+          Live board of pressure and goal signals. Every signal is free, here and on Telegram.
         </p>
         {children}
       </div>

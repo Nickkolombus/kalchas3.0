@@ -1,16 +1,11 @@
-"""Free-channel send: gathering vs 60-minute slot, including a busy gate."""
+"""Free-channel send: every fire goes out free, with an optional Discord cross-post."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
 from kalchas_bot.delivery import _try_send_free_fire
-
-CUTOFF = "2026-10-12"
-MON = datetime(2026, 10, 13, 15, 0, tzinfo=UTC)
-FRI = datetime(2026, 10, 16, 15, 0, tzinfo=UTC)
 
 DISCORD_SETTINGS = {
     "free_channel_id": "999",
@@ -42,10 +37,8 @@ class FakePool:
 async def _run(
     monkeypatch: pytest.MonkeyPatch,
     *,
-    now: datetime,
-    unlimited_until: str | None = CUTOFF,
     discord_bot_token: str | None = None,
-) -> tuple[tuple[int | None, int | None] | None, list[int], list[str]]:
+) -> tuple[tuple[int | None, int | None], list[int], list[str], AsyncMock]:
     sent: list[int] = []
     discord_posts: list[str] = []
 
@@ -57,11 +50,11 @@ async def _run(
         discord_posts.append(channel_id)
         return 55
 
+    mark_free = AsyncMock()
     monkeypatch.setattr("kalchas_bot.delivery._send_alert", fake_send)
     monkeypatch.setattr("kalchas_bot.delivery.send_discord_message", fake_discord_send)
-    monkeypatch.setattr("kalchas_db.alerts.mark_free_sent", AsyncMock())
+    monkeypatch.setattr("kalchas_db.alerts.mark_free_sent", mark_free)
     monkeypatch.setattr("kalchas_db.alerts.mark_discord_free_sent", AsyncMock())
-    monkeypatch.setattr("kalchas_db.alerts.unlock_free_gate", AsyncMock())
     result = await _try_send_free_fire(
         bot=object(),  # type: ignore[arg-type]
         pool=FakePool(),
@@ -70,73 +63,24 @@ async def _run(
         photo_bytes=None,
         caption="c",
         fallback="f",
-        unlimited_until=unlimited_until,
         discord_bot_token=discord_bot_token,
         discord_settings=DISCORD_SETTINGS,
-        now=now,
     )
-    return result, sent, discord_posts
+    return result, sent, discord_posts, mark_free
 
 
 @pytest.mark.asyncio
-async def test_gathering_still_posts_every_fire(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("kalchas_db.alerts.lock_free_gate", AsyncMock())
-    monkeypatch.setattr("kalchas_db.alerts.last_free_sent_at", AsyncMock())
-    result, sent, discord_posts = await _run(
-        monkeypatch, now=FRI, unlimited_until=None, discord_bot_token="tok"
-    )
+async def test_every_fire_posts_free(monkeypatch: pytest.MonkeyPatch) -> None:
+    result, sent, discord_posts, mark_free = await _run(monkeypatch, discord_bot_token="tok")
     assert result == (99, 55)
     assert sent == [1]
     assert discord_posts == ["999"]
+    mark_free.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_no_discord_token_skips_cross_post(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("kalchas_db.alerts.lock_free_gate", AsyncMock())
-    monkeypatch.setattr("kalchas_db.alerts.last_free_sent_at", AsyncMock())
-    result, sent, discord_posts = await _run(monkeypatch, now=FRI, unlimited_until=None)
+    result, sent, discord_posts, _ = await _run(monkeypatch)
     assert result == (99, None)
     assert sent == [1]
-    assert discord_posts == []
-
-
-@pytest.mark.asyncio
-async def test_weekend_skips_without_sending(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("kalchas_db.alerts.lock_free_gate", AsyncMock())
-    monkeypatch.setattr("kalchas_db.alerts.last_free_sent_at", AsyncMock())
-    result, sent, discord_posts = await _run(
-        monkeypatch, now=FRI, unlimited_until=CUTOFF, discord_bot_token="tok"
-    )
-    assert result is None
-    assert sent == []
-    assert discord_posts == []
-
-
-@pytest.mark.asyncio
-async def test_cooldown_blocks_second_fire(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("kalchas_db.alerts.lock_free_gate", AsyncMock(return_value=True))
-    monkeypatch.setattr("kalchas_db.alerts.last_free_sent_at", AsyncMock(return_value=MON))
-    result, sent, discord_posts = await _run(monkeypatch, now=MON)
-    assert result is None
-    assert sent == []
-    assert discord_posts == []
-
-
-@pytest.mark.asyncio
-async def test_cooldown_elapsed_posts_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("kalchas_db.alerts.lock_free_gate", AsyncMock(return_value=True))
-    monkeypatch.setattr("kalchas_db.alerts.last_free_sent_at", AsyncMock(return_value=None))
-    result, sent, discord_posts = await _run(monkeypatch, now=MON, discord_bot_token="tok")
-    assert result == (99, 55)
-    assert sent == [1]
-    assert discord_posts == ["999"]
-
-
-@pytest.mark.asyncio
-async def test_busy_gate_skips(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("kalchas_db.alerts.lock_free_gate", AsyncMock(return_value=False))
-    monkeypatch.setattr("kalchas_db.alerts.last_free_sent_at", AsyncMock(return_value=None))
-    result, sent, discord_posts = await _run(monkeypatch, now=MON)
-    assert result is None
-    assert sent == []
     assert discord_posts == []

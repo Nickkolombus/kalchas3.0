@@ -1,4 +1,4 @@
-"""Delivery worker — paid feed always, free channel (and X) when the gate allows."""
+"""Delivery worker — every fire goes to the main channel, the free channel and X."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from io import BytesIO
 from typing import Any, cast
 
@@ -21,7 +20,6 @@ from kalchas_bot.discord_channel import (
     send_discord_message,
 )
 from kalchas_bot.format import format_alert_html, format_joint_html, format_outcome_html
-from kalchas_bot.free_channel import allow_free_fire, gathering_open
 from kalchas_bot.templates import (
     ChannelText,
     Fallback,
@@ -42,7 +40,6 @@ async def deliver_loop(
     chat_id: str,
     *,
     free_chat_id: str | None = None,
-    unlimited_until: str | None = None,
     discord_bot_token: str | None = None,
     twitter: TwitterCredentials | None = None,
     poll_sec: float = 2.0,
@@ -79,7 +76,6 @@ async def deliver_loop(
                         chat_id,
                         group,
                         free_chat_id=free_chat_id,
-                        unlimited_until=unlimited_until,
                         discord_bot_token=discord_bot_token,
                         discord_settings=discord_settings,
                         twitter=twitter_queue,
@@ -142,7 +138,6 @@ async def _deliver_group(
     group: Sequence[Mapping[str, Any]],
     *,
     free_chat_id: str | None,
-    unlimited_until: str | None,
     discord_bot_token: str | None = None,
     discord_settings: Mapping[str, Any] | None = None,
     twitter: TwitterQueue | None = None,
@@ -156,7 +151,6 @@ async def _deliver_group(
             chat_id,
             group,
             free_chat_id=free_chat_id,
-            unlimited_until=unlimited_until,
             discord_bot_token=discord_bot_token,
             discord_settings=discord_settings,
             twitter=twitter,
@@ -175,7 +169,6 @@ async def _deliver_group_texts(
     group: Sequence[Mapping[str, Any]],
     *,
     free_chat_id: str | None,
-    unlimited_until: str | None,
     discord_bot_token: str | None,
     discord_settings: Mapping[str, Any] | None,
     twitter: TwitterQueue | None,
@@ -290,7 +283,6 @@ async def _deliver_group_texts(
             photo_bytes=photo_bytes,
             caption=free.caption,
             fallback=free.fallback,
-            unlimited_until=unlimited_until,
             discord_bot_token=discord_bot_token,
             discord_settings=discord_settings,
             discord_caption=texts.discord_free,
@@ -298,8 +290,6 @@ async def _deliver_group_texts(
         )
     except Exception:
         logger.exception("free-channel send failed for match %s", first.get("match_id"))
-        return
-    if result is None:
         return
     sent_free, discord_free_id = result
     if sent_free is None:
@@ -599,66 +589,27 @@ async def _try_send_free_fire(
     photo_bytes: bytes | None,
     caption: str,
     fallback: str,
-    unlimited_until: str | None,
     discord_bot_token: str | None = None,
     discord_settings: Mapping[str, Any] | None = None,
-    now: datetime | None = None,
     discord_caption: str | None = None,
     retry: _Retry | None = None,
-) -> tuple[int | None, int | None] | None:
-    """Post to free only if gathering is open, or this worker wins the 60-minute slot.
+) -> tuple[int | None, int | None]:
+    """Post a fire to the free channels; every fire goes out free.
 
-    Returns ``None`` when the gate kept it from sending at all, otherwise a
-    ``(telegram_free_id, discord_free_id)`` pair for whatever was attempted.
+    Returns a ``(telegram_free_id, discord_free_id)`` pair for whatever was sent.
     """
-    from kalchas_db.alerts import (
-        last_free_sent_at,
-        lock_free_gate,
-        mark_discord_free_sent,
-        mark_free_sent,
-        unlock_free_gate,
-    )
+    from kalchas_db.alerts import mark_discord_free_sent, mark_free_sent
 
-    clock = now or datetime.now(UTC)
     discord_text = caption if discord_caption is None else discord_caption
-    if gathering_open(clock, unlimited_until):
-        free_id = await _send_alert(bot, free_chat_id, photo_bytes, caption, fallback, retry=retry)
-        discord_free_id = await _discord_send_new(
-            discord_bot_token, discord_settings, "free", photo_bytes, discord_text
-        )
-        async with pool.acquire() as conn:
-            await mark_free_sent(conn, alert_id, free_id)
-            if discord_free_id is not None:
-                await mark_discord_free_sent(conn, alert_id, discord_free_id)
-        return free_id, discord_free_id
-    if not allow_free_fire(now=clock, unlimited_until=unlimited_until, last_free_at=None):
-        return None
-
+    free_id = await _send_alert(bot, free_chat_id, photo_bytes, caption, fallback, retry=retry)
+    discord_free_id = await _discord_send_new(
+        discord_bot_token, discord_settings, "free", photo_bytes, discord_text
+    )
     async with pool.acquire() as conn:
-        locked = await lock_free_gate(conn)
-        if not locked:
-            logger.info("free-channel gate busy, skip alert %s", alert_id)
-            return None
-        try:
-            last_free_at = await last_free_sent_at(conn)
-            if not allow_free_fire(
-                now=clock,
-                unlimited_until=unlimited_until,
-                last_free_at=last_free_at,
-            ):
-                return None
-            free_id = await _send_alert(
-                bot, free_chat_id, photo_bytes, caption, fallback, retry=retry
-            )
-            discord_free_id = await _discord_send_new(
-                discord_bot_token, discord_settings, "free", photo_bytes, discord_text
-            )
-            await mark_free_sent(conn, alert_id, free_id)
-            if discord_free_id is not None:
-                await mark_discord_free_sent(conn, alert_id, discord_free_id)
-            return free_id, discord_free_id
-        finally:
-            await unlock_free_gate(conn)
+        await mark_free_sent(conn, alert_id, free_id)
+        if discord_free_id is not None:
+            await mark_discord_free_sent(conn, alert_id, discord_free_id)
+    return free_id, discord_free_id
 
 
 def _discord_channel(discord_settings: Mapping[str, Any] | None, channel_kind: str) -> str | None:

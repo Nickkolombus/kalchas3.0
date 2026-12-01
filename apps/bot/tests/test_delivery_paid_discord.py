@@ -72,7 +72,6 @@ async def test_new_send_cross_posts_to_discord(monkeypatch: pytest.MonkeyPatch) 
         chat_id="-100",
         group=[{"id": 1, "match_id": "m1", "minute": 10}],
         free_chat_id=None,
-        unlimited_until=None,
         discord_bot_token="tok",
         discord_settings=DISCORD_SETTINGS,
     )
@@ -107,7 +106,6 @@ async def test_edit_does_not_create_a_new_discord_post(monkeypatch: pytest.Monke
         chat_id="-100",
         group=[{"id": 1, "match_id": "m1", "minute": 10}],
         free_chat_id=None,
-        unlimited_until=None,
         discord_bot_token="tok",
         discord_settings=DISCORD_SETTINGS,
     )
@@ -137,7 +135,6 @@ async def test_no_bot_token_skips_cross_post(monkeypatch: pytest.MonkeyPatch) ->
         chat_id="-100",
         group=[{"id": 1, "match_id": "m1", "minute": 10}],
         free_chat_id=None,
-        unlimited_until=None,
         discord_bot_token=None,
         discord_settings=DISCORD_SETTINGS,
     )

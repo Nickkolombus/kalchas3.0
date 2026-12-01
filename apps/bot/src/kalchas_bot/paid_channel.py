@@ -1,4 +1,4 @@
-"""Paid Telegram destination. InviteMember gates who is in this channel."""
+"""The main Telegram channel every fire goes to (Kalchas_Tips_Premium)."""
 
 from __future__ import annotations
 

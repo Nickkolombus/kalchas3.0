@@ -831,6 +831,12 @@
   padding: 0.9rem 0.75rem 1rem;
 }
 
+.m-shell .site-foot {
+  margin: 1.5rem 0.75rem 0;
+  padding: 1rem 0 0;
+  font-size: 0.78rem;
+}
+
 .m-panel-title {
   margin: 0 0 0.6rem;
   font-family: var(--font-mono);
@@ -847,49 +853,6 @@
   gap: 0.45rem;
 }
 
-.m-join-panel {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding-top: 1.6rem;
-}
-
-.m-join-mark {
-  border-radius: 50%;
-}
-
-.m-join-panel .brand {
-  margin: 1rem 0 0.25rem;
-}
-
-.m-join-panel h1 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.6rem;
-  font-weight: 650;
-}
-
-.m-join-lede {
-  margin: 0.6rem 0 0;
-  color: var(--text-2);
-  font-size: 0.86rem;
-  line-height: 1.55;
-}
-
-.m-join-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  width: 100%;
-  margin-top: 1.2rem;
-}
-
-.m-join-actions .hero-telegram {
-  justify-content: space-between;
-  padding: 0.8rem 1rem;
-  font-size: 0.86rem;
-}
-
 /* ---------- bottom nav ---------- */
 
 .m-nav {
@@ -899,7 +862,7 @@
   bottom: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 0.2rem;
   padding: 0.4rem 0.4rem calc(0.45rem + env(safe-area-inset-bottom, 0px));
   background: #09121b;
@@ -932,10 +895,6 @@
 .m-nav button.on {
   color: var(--accent) !important;
   background: rgba(61, 214, 198, 0.08) !important;
-}
-
-.m-nav button.is-join:not(.on) {
-  color: #f3ead2 !important;
 }
 
 .m-nav-n {

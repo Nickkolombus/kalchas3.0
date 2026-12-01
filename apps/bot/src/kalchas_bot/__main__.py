@@ -11,14 +11,12 @@ from telegram.error import Conflict
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
-    ChatMemberHandler,
     CommandHandler,
     ContextTypes,
 )
 
 from kalchas_bot.discord_channel import discord_bot_token
 from kalchas_bot.paid_channel import paid_chat_id
-from kalchas_bot.paid_join import on_paid_chat_member
 from kalchas_bot.twitter_channel import twitter_credentials
 
 logger = logging.getLogger("kalchas.bot")
@@ -65,16 +63,12 @@ async def _maybe_start_delivery(application: Application) -> None:
         return
     from kalchas_bot.delivery import deliver_loop
 
-    application.add_handler(ChatMemberHandler(on_paid_chat_member, ChatMemberHandler.CHAT_MEMBER))
-
     free_chat_id = (os.environ.get("TELEGRAM_FREE_CHANNEL") or "").strip() or None
-    unlimited_until = (os.environ.get("TELEGRAM_FREE_UNLIMITED_UNTIL") or "").strip() or None
     application.bot_data["delivery_task"] = asyncio.create_task(
         deliver_loop(
             application.bot,
             chat_id,
             free_chat_id=free_chat_id,
-            unlimited_until=unlimited_until,
             discord_bot_token=discord_bot_token(),
             twitter=twitter_credentials(),
         )

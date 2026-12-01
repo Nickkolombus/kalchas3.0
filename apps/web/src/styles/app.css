@@ -151,16 +151,6 @@ body {
   filter: brightness(1.06);
 }
 
-.hero-telegram-paid {
-  background: transparent;
-  color: var(--text);
-  border-color: var(--text);
-}
-
-.hero-telegram-paid span {
-  color: var(--muted);
-}
-
 /* Watchlist picks: hero button, board tag, overlay box (WatchlistPicks.tsx) */
 .wl-entry {
   display: grid;

@@ -90,7 +90,6 @@ async def test_free_fire_tweets_once_and_marks_every_row(monkeypatch: pytest.Mon
         "-1001",
         [_fire(1), _fire(2)],
         free_chat_id="-1002",
-        unlimited_until=None,
         twitter=queue,
     )
     assert tweets == []  # queued, not posted inline
@@ -102,8 +101,8 @@ async def test_free_fire_tweets_once_and_marks_every_row(monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
-async def test_gate_closed_means_no_tweet(monkeypatch: pytest.MonkeyPatch) -> None:
-    tweets, mark_twitter = _patch_group(monkeypatch, free_result=None)
+async def test_failed_free_send_means_no_tweet(monkeypatch: pytest.MonkeyPatch) -> None:
+    tweets, mark_twitter = _patch_group(monkeypatch, free_result=(None, None))
     queue = _queue()
     await _deliver_group(
         Mock(),
@@ -111,7 +110,6 @@ async def test_gate_closed_means_no_tweet(monkeypatch: pytest.MonkeyPatch) -> No
         "-1001",
         [_fire(1)],
         free_chat_id="-1002",
-        unlimited_until=None,
         twitter=queue,
     )
     await queue.drain()
@@ -128,7 +126,6 @@ async def test_no_credentials_means_no_tweet(monkeypatch: pytest.MonkeyPatch) ->
         "-1001",
         [_fire(1)],
         free_chat_id="-1002",
-        unlimited_until=None,
         twitter=None,
     )
     assert tweets == []
@@ -229,7 +226,6 @@ async def test_a_hung_x_does_not_block_delivery(monkeypatch: pytest.MonkeyPatch)
                 "-1001",
                 [_fire(1)],
                 free_chat_id="-1002",
-                unlimited_until=None,
                 twitter=queue,
             ),
             timeout=2,

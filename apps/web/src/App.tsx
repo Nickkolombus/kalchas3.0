@@ -31,14 +31,13 @@ import {
 import { logVisitEvent, visitorId } from "./visit";
 import { MatchOverlay } from "./MatchPanel";
 import { ComebackTag, type ComebackMark } from "./ComebackTag";
-import { ContactLink, SiteFooter } from "./ContactForm";
+import { SiteFooter } from "./ContactForm";
 import { GoalAlertToggle } from "./GoalAlertToggle";
 import { useGoalAlerts } from "./goalAlerts";
 import kalchasMark from "./assets/kalchas-mark.png";
 import { BrandIdentity } from "./BrandHero";
 
 const TELEGRAM_FREE_JOIN_URL = "https://t.me/Kalchas_Tips_Free";
-const TELEGRAM_PAID_JOIN_URL = "https://im.page/kalchas";
 
 type SideValue = { home: number; away: number };
 /** `value` is null when there is no reading (Form Bar without enough recent games). */
@@ -522,8 +521,8 @@ function liveUrl(visitor: string, matchId: string | null, referrer: string): str
   return `/api/live?${params.toString()}`;
 }
 
-function logJoinClick(visitor: string, kind: "tg_free" | "tg_paid") {
-  logVisitEvent(kind, visitor);
+function logJoinClick(visitor: string) {
+  logVisitEvent("tg_free", visitor);
 }
 
 export function countryFlag(code: string): string {
@@ -2037,7 +2036,7 @@ function useMediaQuery(query: string): boolean {
 }
 
 type MobileLens = "signals" | "stats" | "odds";
-type MobileTab = "live" | "signals" | "pinned" | "join";
+type MobileTab = "live" | "signals" | "pinned";
 type MobileFilter = {
   label: string;
   hint?: string;
@@ -2535,11 +2534,6 @@ const MOBILE_NAV_ICONS: Record<MobileTab, ReactElement> = {
       <path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.8z" />
     </svg>
   ),
-  join: (
-    <svg viewBox="0 0 24 24" aria-hidden>
-      <path d="M21 4 3 11l6 2.5L11.5 20 21 4zM9 13.5 21 4" />
-    </svg>
-  ),
 };
 
 function MobileBoard({
@@ -2621,7 +2615,7 @@ function MobileBoard({
           href={TELEGRAM_FREE_JOIN_URL}
           target="_blank"
           rel="noreferrer"
-          onClick={() => logJoinClick(visitor, "tg_free")}
+          onClick={() => logJoinClick(visitor)}
         >
           Join alerts
         </a>
@@ -2777,42 +2771,7 @@ function MobileBoard({
         </section>
       ) : null}
 
-      {tab === "join" ? (
-        <section className="m-panel m-join-panel">
-          <img className="m-join-mark" src={kalchasMark} alt="" width={72} height={72} />
-          <p className="brand">Kalchas</p>
-          <h1>Live Match Intelligence</h1>
-          <p className="m-join-lede">
-            Live board of pressure and goal signals, free on this site. Free Telegram: Mon-Thu GMT,
-            one alert per hour. Every fire goes to the full feed.
-          </p>
-          <div className="m-join-actions">
-            <a
-              className="hero-telegram"
-              href={TELEGRAM_FREE_JOIN_URL}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => logJoinClick(visitor, "tg_free")}
-            >
-              Join free alerts
-              <span>Mon-Thu GMT, 1 per hour</span>
-            </a>
-            <a
-              className="hero-telegram hero-telegram-paid"
-              href={TELEGRAM_PAID_JOIN_URL}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => logJoinClick(visitor, "tg_paid")}
-            >
-              Join full feed
-              <span>€2.99 a week</span>
-            </a>
-          </div>
-          <p className="m-join-contact">
-            Questions or feedback? <ContactLink />
-          </p>
-        </section>
-      ) : null}
+      <SiteFooter />
 
       <nav className="m-nav" aria-label="Board sections">
         {(
@@ -2820,13 +2779,12 @@ function MobileBoard({
             ["live", "Live", display.length],
             ["signals", "Signals", alerts.length],
             ["pinned", "Pinned", pinnedCount],
-            ["join", "Join", null],
           ] as const
         ).map(([key, label, count]) => (
           <button
             key={key}
             type="button"
-            className={`${tab === key ? "on" : ""}${key === "join" ? " is-join" : ""}`}
+            className={tab === key ? "on" : ""}
             aria-current={tab === key ? "page" : undefined}
             onClick={() => selectTab(key)}
           >
@@ -3127,20 +3085,10 @@ export function App() {
                 href={TELEGRAM_FREE_JOIN_URL}
                 target="_blank"
                 rel="noreferrer"
-                onClick={() => logJoinClick(visitor, "tg_free")}
+                onClick={() => logJoinClick(visitor)}
               >
-                Join free alerts
-                <span>Mon-Thu GMT, 1 per hour</span>
-              </a>
-              <a
-                className="hero-telegram hero-telegram-paid"
-                href={TELEGRAM_PAID_JOIN_URL}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => logJoinClick(visitor, "tg_paid")}
-              >
-                Join full feed
-                <span>€2.99 a week</span>
+                Get the signals on Telegram
+                <span>Free, every signal as it fires</span>
               </a>
               <span className="hero-sep" aria-hidden />
               <WatchlistButton />

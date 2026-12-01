@@ -230,12 +230,6 @@
   }
 }
 
-.m-join-contact {
-  margin-top: 1.4rem;
-  color: var(--text-2);
-  font-size: 0.86rem;
-}
-
 /* ---- admin: Messages page (AdminMessages.tsx) ---- */
 
 .msg-warn {
