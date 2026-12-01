@@ -1,11 +1,18 @@
-"""Free-channel send: every fire goes out free, with an optional Discord cross-post."""
+"""Free-channel send: every fire Mon-Thu GMT, none Fri-Sun, with an optional Discord cross-post."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import AsyncMock
 
 import pytest
 from kalchas_bot.delivery import _try_send_free_fire
+from kalchas_bot.free_channel import free_day
+
+THU = datetime(2026, 12, 3, 23, 30, tzinfo=UTC)
+FRI = datetime(2026, 12, 4, 0, 30, tzinfo=UTC)
+SUN = datetime(2026, 12, 6, 23, 59, tzinfo=UTC)
+MON = datetime(2026, 12, 7, 0, 0, tzinfo=UTC)
 
 DISCORD_SETTINGS = {
     "free_channel_id": "999",
@@ -37,8 +44,9 @@ class FakePool:
 async def _run(
     monkeypatch: pytest.MonkeyPatch,
     *,
+    now: datetime = THU,
     discord_bot_token: str | None = None,
-) -> tuple[tuple[int | None, int | None], list[int], list[str], AsyncMock]:
+) -> tuple[tuple[int | None, int | None] | None, list[int], list[str], AsyncMock]:
     sent: list[int] = []
     discord_posts: list[str] = []
 
@@ -65,6 +73,7 @@ async def _run(
         fallback="f",
         discord_bot_token=discord_bot_token,
         discord_settings=DISCORD_SETTINGS,
+        now=now,
     )
     return result, sent, discord_posts, mark_free
 
@@ -84,3 +93,24 @@ async def test_no_discord_token_skips_cross_post(monkeypatch: pytest.MonkeyPatch
     assert result == (99, None)
     assert sent == [1]
     assert discord_posts == []
+
+
+@pytest.mark.asyncio
+async def test_friday_to_sunday_stay_quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    result, sent, discord_posts, mark_free = await _run(
+        monkeypatch, now=FRI, discord_bot_token="tok"
+    )
+    assert result is None
+    assert sent == []
+    assert discord_posts == []
+    mark_free.assert_not_awaited()
+
+
+def test_free_days_are_monday_to_thursday_gmt() -> None:
+    assert free_day(THU) is True
+    assert free_day(FRI) is False
+    assert free_day(SUN) is False
+    assert free_day(MON) is True
+    # 8pm Thursday in New York is already Friday in GMT.
+    new_york = timezone(timedelta(hours=-5))
+    assert free_day(datetime(2026, 12, 3, 20, 0, tzinfo=new_york)) is False

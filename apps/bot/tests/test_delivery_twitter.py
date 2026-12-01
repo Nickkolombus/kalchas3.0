@@ -101,6 +101,23 @@ async def test_free_fire_tweets_once_and_marks_every_row(monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
+async def test_quiet_free_day_means_no_tweet(monkeypatch: pytest.MonkeyPatch) -> None:
+    tweets, mark_twitter = _patch_group(monkeypatch, free_result=None)
+    queue = _queue()
+    await _deliver_group(
+        Mock(),
+        FakePool(),
+        "-1001",
+        [_fire(1)],
+        free_chat_id="-1002",
+        twitter=queue,
+    )
+    await queue.drain()
+    assert tweets == []
+    mark_twitter.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_failed_free_send_means_no_tweet(monkeypatch: pytest.MonkeyPatch) -> None:
     tweets, mark_twitter = _patch_group(monkeypatch, free_result=(None, None))
     queue = _queue()

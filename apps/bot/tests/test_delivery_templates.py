@@ -59,6 +59,7 @@ async def test_each_place_gets_its_own_template(monkeypatch: pytest.MonkeyPatch)
     for name in ("mark_sent", "mark_discord_sent", "mark_free_sent", "mark_discord_free_sent"):
         monkeypatch.setattr(f"kalchas_db.alerts.{name}", AsyncMock())
     monkeypatch.setattr("kalchas_bot.delivery.render_alert_photo", lambda _row: None)
+    monkeypatch.setattr("kalchas_bot.delivery.free_day", lambda _now: True)
 
     telegram: list[tuple[str, str]] = []
 

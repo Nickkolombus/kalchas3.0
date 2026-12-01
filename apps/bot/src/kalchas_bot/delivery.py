@@ -1,4 +1,4 @@
-"""Delivery worker — every fire goes to the main channel, the free channel and X."""
+"""Delivery worker — main channel every fire; free channel and X Mon-Thu GMT."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from io import BytesIO
 from typing import Any, cast
 
@@ -20,6 +21,7 @@ from kalchas_bot.discord_channel import (
     send_discord_message,
 )
 from kalchas_bot.format import format_alert_html, format_joint_html, format_outcome_html
+from kalchas_bot.free_channel import free_day
 from kalchas_bot.templates import (
     ChannelText,
     Fallback,
@@ -290,6 +292,8 @@ async def _deliver_group_texts(
         )
     except Exception:
         logger.exception("free-channel send failed for match %s", first.get("match_id"))
+        return
+    if result is None:
         return
     sent_free, discord_free_id = result
     if sent_free is None:
@@ -593,13 +597,17 @@ async def _try_send_free_fire(
     discord_settings: Mapping[str, Any] | None = None,
     discord_caption: str | None = None,
     retry: _Retry | None = None,
-) -> tuple[int | None, int | None]:
-    """Post a fire to the free channels; every fire goes out free.
+    now: datetime | None = None,
+) -> tuple[int | None, int | None] | None:
+    """Post a fire to the free channels: every fire Mon-Thu GMT, none Fri-Sun.
 
-    Returns a ``(telegram_free_id, discord_free_id)`` pair for whatever was sent.
+    Returns ``None`` on a day the free channels stay quiet, otherwise a
+    ``(telegram_free_id, discord_free_id)`` pair for whatever was attempted.
     """
     from kalchas_db.alerts import mark_discord_free_sent, mark_free_sent
 
+    if not free_day(now or datetime.now(UTC)):
+        return None
     discord_text = caption if discord_caption is None else discord_caption
     free_id = await _send_alert(bot, free_chat_id, photo_bytes, caption, fallback, retry=retry)
     discord_free_id = await _discord_send_new(

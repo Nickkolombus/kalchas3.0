@@ -3088,7 +3088,7 @@ export function App() {
                 onClick={() => logJoinClick(visitor)}
               >
                 Get the signals on Telegram
-                <span>Free, every signal as it fires</span>
+                <span>Free, every signal Mon–Thu</span>
               </a>
               <span className="hero-sep" aria-hidden />
               <WatchlistButton />
