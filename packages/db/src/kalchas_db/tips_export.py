@@ -33,7 +33,7 @@ UPSERT_WINDOW = text(
 
 LIST_OPEN_IN_WINDOW = text(
     """
-    SELECT a.match_id, a.strategy_key, a.minute, a.score,
+    SELECT a.match_id, a.strategy_key, a.team, a.minute, a.score,
            a.home_team, a.away_team, a.created_at
     FROM alerts a
     LEFT JOIN alert_outcomes o ON o.alert_id = a.id

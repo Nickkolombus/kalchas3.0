@@ -945,7 +945,9 @@ function StrategiesPage({
                   checked={c.send_tips !== false}
                   onChange={(e) => onPatch(c.slot, { send_tips: e.target.checked })}
                 />
-                Send to the BFbot tips feed (tips.csv: back Over goals so far + 0.5)
+                {c.market === "avoid_defeat"
+                  ? "Send to the BFbot tips feed (tips.csv: lay the leading team, Match Odds)"
+                  : "Send to the BFbot tips feed (tips.csv: back Over goals so far + 0.5)"}
               </label>
             </div>
           </section>

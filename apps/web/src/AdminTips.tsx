@@ -8,6 +8,7 @@ type LiveRow = {
   event_name: string;
   market_type: string;
   selection_name: string;
+  bet_type?: string;
   correlation_method: string;
   strategies: string[];
   minute?: number;
@@ -203,7 +204,7 @@ export function AdminTips({
             </thead>
             <tbody>
               {(body?.live || []).map((row) => (
-                <tr key={row.match_id}>
+                <tr key={`${row.match_id}:${row.market_type}:${row.selection_name}`}>
                   <td>
                     {row.api_home} / {row.api_away}
                     <small>
@@ -213,7 +214,10 @@ export function AdminTips({
                   <td>{row.event_name}</td>
                   <td>
                     <code>{row.market_type}</code>
-                    <small>{row.selection_name}</small>
+                    <small>
+                      {row.bet_type === "LAY" ? "Lay " : ""}
+                      {row.selection_name}
+                    </small>
                     {row.strategies.length ? (
                       <small>{row.strategies.join(", ")}</small>
                     ) : null}

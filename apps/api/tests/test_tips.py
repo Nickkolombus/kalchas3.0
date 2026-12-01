@@ -126,3 +126,51 @@ def test_admin_tips_requires_session(monkeypatch) -> None:
     client.post("/api/admin/login", json={"password": "s3cret"})
     res = client.get("/api/admin/tips")
     assert res.status_code == 503
+
+
+def test_comeback_lays_the_leader_on_match_odds_in_its_own_row() -> None:
+    base = {
+        "match_id": "m2",
+        "home_team": "Arsenal",
+        "away_team": "Chelsea",
+        "score": "0-1",
+        "minute": 60,
+    }
+    rows = rows_from_alerts(
+        [
+            {**base, "strategy_key": "delta_5min", "created_at": "2026-12-01T20:00:00+00:00"},
+            {
+                **base,
+                "strategy_key": "comeback",
+                "team": "home",
+                "created_at": "2026-12-01T20:00:05+00:00",
+            },
+        ]
+    )
+    assert len(rows) == 2
+    goal, lay = rows
+    assert (goal["market_type"], goal["bet_type"]) == ("OVER_UNDER_15", "BACK")
+    assert (lay["market_type"], lay["selection_name"], lay["bet_type"]) == (
+        "MATCH_ODDS",
+        "Chelsea",
+        "LAY",
+    )
+    body = render_csv(rows).splitlines()
+    assert body[2] == "Kalchas,Arsenal v Chelsea,MATCH_ODDS,Chelsea,LAY"
+
+
+def test_comeback_without_a_side_is_left_out() -> None:
+    rows = rows_from_alerts(
+        [
+            {
+                "match_id": "m3",
+                "home_team": "A",
+                "away_team": "B",
+                "score": "1-0",
+                "minute": 50,
+                "strategy_key": "comeback",
+                "created_at": "2026-12-01T20:00:00+00:00",
+            }
+        ]
+    )
+    assert rows == []

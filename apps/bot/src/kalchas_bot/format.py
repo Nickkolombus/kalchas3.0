@@ -168,46 +168,25 @@ def format_joint_html(
 
 
 def format_outcome_html(row: Mapping[str, Any]) -> str:
-    """Reply under the original fire: GOAL at the settle minute, or No goal."""
-    detail = _payload(row.get("detail"))
-    payload = _payload(row.get("payload"))
-    if not payload.get("league") and detail.get("league"):
-        payload = {**payload, "league": detail.get("league")}
-    key = str(row.get("strategy_key") or "")
-    state = str(row.get("state") or "")
-    fire = _score(detail.get("fire_score"))
-    settle = _score(detail.get("settle_score"))
-    goal_at = _minute_int(detail.get("goal_minute"))
-    settle_at = _minute_int(detail.get("settle_minute"))
-    if state == "Confirmed":
-        clock = _plain_minute(goal_at if goal_at is not None else settle_at)
-        head = f"GOAL at {clock}" if clock else "GOAL"
-        if fire and settle:
-            head = f"{head} · {fire} → {settle}"
-        elif settle:
-            head = f"{head} · {settle}"
-        fire_minute = row.get("minute")
-        if fire_minute is None:
-            fire_minute = detail.get("fire_minute")
-        lede = format_alert_html(
-            {
-                "home_team": row.get("home_team") or detail.get("home_team"),
-                "away_team": row.get("away_team") or detail.get("away_team"),
-                "minute": fire_minute,
-                "strategy_key": key,
-                "team": row.get("team") or detail.get("team"),
-                "value": row.get("value"),
-                "payload": payload,
-            },
-            compact=True,
-        )
-        return f"{lede}\n\n⚽ {head}"
+    """Reply under the original fire: GOAL (or Comeback's result), or the miss line."""
+    if str(row.get("state") or "") == "Confirmed":
+        blocks = goal_blocks(row)
+        return f"{blocks['lede']}\n\n⚽ {blocks['goal_line']}"
     miss = miss_blocks(row)
     return f"{miss['miss_line']}\n{miss['miss_strategy']}"
 
 
+def _comeback_result(row: Mapping[str, Any], detail: Mapping[str, Any], *, landed: bool) -> str:
+    """ "Arsenal avoided defeat" / "Arsenal lost": Comeback settles on the favourite's result."""
+    home = str(row.get("home_team") or detail.get("home_team") or "")
+    away = str(row.get("away_team") or detail.get("away_team") or "")
+    side = str(row.get("team") or detail.get("team") or "").lower()
+    team = home if side == "home" else away if side == "away" else "The favourite"
+    return f"{team} avoided defeat" if landed else f"{team} lost"
+
+
 def miss_blocks(row: Mapping[str, Any]) -> dict[str, str]:
-    """Pieces of a no-goal reply (X only): ``miss_line`` and ``miss_strategy``."""
+    """Pieces of a miss reply (X only): ``miss_line`` and ``miss_strategy``."""
     detail = _payload(row.get("detail"))
     home = _esc(row.get("home_team") or detail.get("home_team"))
     away = _esc(row.get("away_team") or detail.get("away_team"))
@@ -216,6 +195,14 @@ def miss_blocks(row: Mapping[str, Any]) -> dict[str, str]:
     short = _esc("Form Bar" if key == "delta_goal" else short_label_for(key))
     side = str(row.get("team") or detail.get("team") or "").lower()
     trigger = _trigger_name(side if side in ("home", "away") else "", home, away)
+    if _is_comeback(key, detail):
+        head = _esc(_comeback_result(row, detail, landed=False))
+        settle = _score(detail.get("settle_score"))
+        if settle:
+            head = f"{head} {_esc(settle)}"
+        return {"miss_line": head, "miss_strategy": f"<b>{short} Comeback</b>"}
+    if key == "fh_goal":
+        return {"miss_line": "No goal before half-time", "miss_strategy": f"<b>{short} goal</b>"}
     window = _success_window(row, detail)
     if window is None:
         head = "No goal arrived"
@@ -302,7 +289,10 @@ def goal_blocks(row: Mapping[str, Any]) -> dict[str, str]:
     goal_at = _minute_int(detail.get("goal_minute"))
     settle_at = _minute_int(detail.get("settle_minute"))
     clock = _plain_minute(goal_at if goal_at is not None else settle_at)
-    head = f"GOAL at {clock}" if clock else "GOAL"
+    if _is_comeback(key, detail):
+        head = _comeback_result(row, detail, landed=True)
+    else:
+        head = f"GOAL at {clock}" if clock else "GOAL"
     if fire and settle:
         head = f"{head} · {fire} → {settle}"
     elif settle:
@@ -375,6 +365,10 @@ def _title_line(
 ) -> str:
     if key == "delta_goal":
         return _form_bar_title(row.get("value"), trigger=trigger)
+    if key == "comeback":
+        return _comeback_title(short, row.get("value"), trigger=trigger)
+    if key == "fh_goal":
+        return _first_half_title(short, row.get("value"))
     shown = _value_over_ceiling(row.get("value"), key=key)
     if short == name:
         head = f"<b>{short}</b>: {shown}" if shown else f"<b>{short}</b>"
@@ -398,6 +392,54 @@ def _form_bar_title(raw: object, *, trigger: str) -> str:
     goals = max(1, int(gap + 0.5))
     noun = "goal" if goals == 1 else "goals"
     return f"<b>Form Bar</b>: <b>{trigger}</b> recent form expects {goals} more {noun} (+{gap:.1f})"
+
+
+def _percent(raw: object) -> str:
+    try:
+        return f"{float(raw):.0f}%"  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return ""
+
+
+def _comeback_title(short: str, raw: object, *, trigger: str) -> str:
+    """ "↺ Comeback: <favourite>, the favourite, is a goal down · 64% to avoid defeat"."""
+    head = f"<b>{short} Comeback</b>"
+    pct = _percent(raw)
+    if not trigger:
+        return f"{head}: {pct} to avoid defeat" if pct else head
+    line = f"{head}: <b>{trigger}</b>, the favourite, is a goal down"
+    return f"{line} · {pct} to avoid defeat" if pct else line
+
+
+def _first_half_title(short: str, raw: object) -> str:
+    """ "1H goal: 82% chance of a goal before half-time"."""
+    head = f"<b>{short} goal</b>"
+    pct = _percent(raw)
+    return f"{head}: {pct} chance of a goal before half-time" if pct else head
+
+
+def comeback_lay(row: Mapping[str, Any]) -> tuple[str, str, float | None] | None:
+    """(leader side, leader name, leader's live price) a Comeback alert lays, or None."""
+    if str(row.get("strategy_key") or "") != "comeback":
+        return None
+    payload = _payload(row.get("payload"))
+    side = _trigger_side(row, payload)
+    if not side:
+        return None
+    leader = "away" if side == "home" else "home"
+    name = str(row.get(f"{leader}_team") or payload.get(leader) or "")
+    detail = payload.get("comeback")
+    price: float | None = None
+    if isinstance(detail, Mapping):
+        try:
+            price = float(detail.get("leader_live"))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            price = None
+    return leader, name, price
+
+
+def _is_comeback(key: str, detail: Mapping[str, Any]) -> bool:
+    return key == "comeback" or detail.get("market") == "avoid_defeat"
 
 
 def _strategy_sort_key(row: Mapping[str, Any]) -> tuple[int, int, int]:

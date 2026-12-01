@@ -34,6 +34,7 @@ from kalchas_bot.format import (
     ALERT_NAMES,
     STRATEGY_ORDER,
     alert_blocks,
+    comeback_lay,
     fixed_stat_parts,
     format_alert_html,
     format_joint_html,
@@ -290,6 +291,14 @@ TAGS: tuple[Tag, ...] = (
     ),
     Tag("over_line", "Over bet without the price", "Over bet", "Over 1.5 FT"),
     Tag("over_price", "Live price of the Over bet when the signal fired", "Over bet", "1.70"),
+    Tag(
+        "lay_bet",
+        "Comeback's lay of the leader with its live price (paid channels add it on their own)",
+        "Comeback bet",
+        "🎯 Lay Chelsea @ 2.10",
+    ),
+    Tag("lay_team", "Team Comeback lays (the leader)", "Comeback bet", "Chelsea"),
+    Tag("lay_price", "Leader's live price when Comeback fired", "Comeback bet", "2.10"),
     Tag("h2h_meetings", "Past meetings counted", "Head to head", "8"),
     Tag("h2h_home_wins", "Home team wins", "Head to head", "4"),
     Tag("h2h_draws", "Draws", "Head to head", "2"),
@@ -601,6 +610,7 @@ def alert_values(rows: Sequence[Mapping[str, Any]], *, with_score: bool = False)
     values["chance_odds_only"] = f"{chance.baseline_percent}%" if chance else ""
     values.update(_h2h_values(payload.get("h2h")))
     values.update(_over_values(payload.get("over_bet")))
+    values.update(lay_values(ordered))
     return values
 
 
@@ -618,14 +628,33 @@ def _over_values(raw: object) -> dict[str, str]:
     }
 
 
-OVER_TAGS = ("{over_bet}", "{over_line}", "{over_price}")
+OVER_TAGS = ("{over_bet}", "{over_line}", "{over_price}", "{lay_bet}", "{lay_team}", "{lay_price}")
 
 
 def over_bet_line(rows: Sequence[Mapping[str, Any]]) -> str:
     """The paid channels' Over bet line ("🎯 Over 1.5 FT @ 1.70"), or "" when none."""
     if not rows:
         return ""
-    return _over_values(_merged(ordered_rows(rows)).get("over_bet"))["over_bet"]
+    lines = [_over_values(_merged(ordered_rows(rows)).get("over_bet"))["over_bet"]]
+    lines.append(lay_values(rows)["lay_bet"])
+    return "\n".join(line for line in lines if line)
+
+
+def lay_values(rows: Sequence[Mapping[str, Any]]) -> dict[str, str]:
+    """Comeback's bet: lay the leader on Match Odds ("🎯 Lay Chelsea @ 2.10")."""
+    for row in ordered_rows(rows):
+        lay = comeback_lay(row)
+        if lay is None or not lay[1]:
+            continue
+        _, name, price = lay
+        shown = f"{price:.2f}" if price is not None else ""
+        label = f"Lay {_esc(name)}"
+        return {
+            "lay_bet": f"🎯 {label} @ {shown}" if shown else f"🎯 {label}",
+            "lay_team": _esc(name),
+            "lay_price": shown,
+        }
+    return {"lay_bet": "", "lay_team": "", "lay_price": ""}
 
 
 def _uses_over_tag(body: str | None) -> bool:

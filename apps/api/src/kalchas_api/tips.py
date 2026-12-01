@@ -21,6 +21,10 @@ logger = logging.getLogger("kalchas.api.tips")
 CSV_HEADER = ["Provider", "EventName", "MarketType", "SelectionName", "BetType"]
 PROVIDER = "Kalchas"
 BET_TYPE = "BACK"
+LAY = "LAY"
+MATCH_ODDS = "MATCH_ODDS"
+LAY_STRATEGIES = frozenset({"comeback"})
+"""Strategies whose bet is a lay of the leader on Match Odds, not an Over BACK."""
 CORRELATION_PASSTHROUGH = "passthrough"
 
 public_router = APIRouter(tags=["tips"])
@@ -75,14 +79,26 @@ def event_name_for(home: str, away: str) -> str:
     return f"{home} v {away}"
 
 
+def _lay_side(alert: dict[str, Any]) -> str | None:
+    """The side a lay strategy lays: the team leading the alerted (trailing) favourite."""
+    team = str(alert.get("team") or "").lower()
+    if team == "home":
+        return "away"
+    if team == "away":
+        return "home"
+    return None
+
+
 def rows_from_alerts(
     alerts: list[dict[str, Any]],
     fixtures: list[Fixture] | None = None,
 ) -> list[dict[str, Any]]:
-    """One CSV row per match: earliest open alert in the window.
+    """One CSV row per match and bet: earliest open alert in the window.
 
-    With `fixtures` (the Betfair list) the event name is the Betfair spelling;
-    without, the API names pass through untouched.
+    Goal strategies share the match's Over BACK row. Comeback gets its own row,
+    a Match Odds LAY of the leading team, so both can go out on one match.
+    With `fixtures` (the Betfair list) the event and team names are the Betfair
+    spelling; without, the API names pass through untouched.
     """
     grouped: dict[str, dict[str, Any]] = {}
     order: list[str] = []
@@ -93,34 +109,45 @@ def rows_from_alerts(
         home = _clean_name(alert.get("home_team"))
         away = _clean_name(alert.get("away_team"))
         strategy = str(alert.get("strategy_key") or "")
-        if match_id not in grouped:
+        lay_side = _lay_side(alert) if strategy in LAY_STRATEGIES else None
+        if strategy in LAY_STRATEGIES and lay_side is None:
+            continue
+        key = f"{match_id}:lay:{lay_side}" if lay_side else match_id
+        if key not in grouped:
             minute = int(alert.get("minute") or 0)
             score = str(alert.get("score") or "0-0")
-            market, selection = market_for(score, minute)
             if fixtures is None:
-                event_name = event_name_for(home, away)
+                bf_home, bf_away = home, away
                 method, fuzzy = CORRELATION_PASSTHROUGH, None
             else:
                 found = correlate(home, away, fixtures)
-                event_name = event_name_for(found.home, found.away)
+                bf_home, bf_away = found.home, found.away
                 method, fuzzy = found.method, found.fuzzy_applied
-            grouped[match_id] = {
+            if lay_side:
+                market = MATCH_ODDS
+                selection = bf_home if lay_side == "home" else bf_away
+                bet_type = LAY
+            else:
+                market, selection = market_for(score, minute)
+                bet_type = BET_TYPE
+            grouped[key] = {
                 "match_id": match_id,
                 "alert_time": str(alert.get("created_at") or ""),
                 "api_home": home,
                 "api_away": away,
-                "event_name": event_name,
+                "event_name": event_name_for(bf_home, bf_away),
                 "market_type": market,
                 "selection_name": selection,
+                "bet_type": bet_type,
                 "correlation_method": method,
                 "fuzzy_applied": fuzzy,
                 "strategies": [strategy] if strategy else [],
                 "minute": minute,
                 "score": score,
             }
-            order.append(match_id)
-        elif strategy and strategy not in grouped[match_id]["strategies"]:
-            grouped[match_id]["strategies"].append(strategy)
+            order.append(key)
+        elif strategy and strategy not in grouped[key]["strategies"]:
+            grouped[key]["strategies"].append(strategy)
     return [grouped[key] for key in order]
 
 
@@ -135,7 +162,7 @@ def render_csv(rows: list[dict[str, Any]]) -> str:
                 row["event_name"],
                 row["market_type"],
                 row["selection_name"],
-                BET_TYPE,
+                row.get("bet_type") or BET_TYPE,
             ]
         )
     return buf.getvalue()
