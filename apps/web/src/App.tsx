@@ -50,6 +50,8 @@ type StrategyBlock = {
   teams: { home?: TeamCell; away?: TeamCell };
   threshold?: number;
   match?: number | null;
+  /** K block only: chance (0-100) of a goal by either team in the next 20'. */
+  goal_soon?: number | null;
 };
 
 type OddsLine = {
@@ -332,6 +334,8 @@ const STRAT_COLS: {
 ];
 
 const K_SCALE: HoverScale = { min: 0, max: 100 };
+/** Shade reference for the goal-soon % in the K column: 44+ full ink, fading below. */
+const GOAL_SOON_BAR = 55;
 
 const STAT_COLS: { key: string; label: string }[] = [
   { key: "shots_on_target", label: "SOT" },
@@ -528,8 +532,11 @@ export function countryFlag(code: string): string {
   return String.fromCodePoint(...points);
 }
 
+/** The K column: the match's chance of a goal in the next 20', which the board sorts by. */
 function matchK(m: LiveMatch): number {
   const k = m.strategy_status?.kscore;
+  const soon = Number(k?.goal_soon);
+  if (k?.goal_soon != null && Number.isFinite(soon)) return soon;
   const home = Number(k?.teams?.home?.value);
   const away = Number(k?.teams?.away?.value);
   const hotter = Math.max(
@@ -1575,11 +1582,10 @@ function KCell({ match }: { match: LiveMatch }) {
         cardClass="hover-tone-k"
         body={
           <HoverLedger
-            tip="Rises only with a team's shooting (0 until it shoots), read as the % chance it scores in the next 20 minutes, before the half ends. The first 10' need an extraordinary start. 40+ is a picked match."
+            tip="The number is the % chance of a goal by either team in the next 20 minutes, before the half ends: kickoff prices, clock and score, nudged up by recent shots on target. Sorting by K puts the likeliest goals on top. The bars are each team's own K, which rises only with its shooting and is what K alerts fire on."
             extra={
               <p className="hover-match-k">
-                Match{" "}
-                {Number(k?.match) >= 5 ? Number(k?.match) : "—"}
+                Goal in the next 20′: {score >= 5 ? `${score}%` : "—"}
               </p>
             }
             homeName={match.home_team}
@@ -1595,7 +1601,7 @@ function KCell({ match }: { match: LiveMatch }) {
       >
         <div className="band band-center">
           <div
-            className={`band-span k-num${score < 5 ? " muted" : ""}${score < 5 ? "" : stratValueStepClass("kscore", score, k?.threshold, false)}`}
+            className={`band-span k-num${score < 5 ? " muted" : ""}${score < 5 ? "" : stratValueStepClass("kscore", score, GOAL_SOON_BAR, false)}`}
           >
             {score < 5 ? "—" : score}
           </div>
@@ -2054,7 +2060,7 @@ function mobileK(match: LiveMatch): { text: string; cls: string } {
   if (score < 5) return { text: "—", cls: " is-none" };
   return {
     text: String(score),
-    cls: stratValueStepClass("kscore", score, match.strategy_status?.kscore?.threshold, false),
+    cls: stratValueStepClass("kscore", score, GOAL_SOON_BAR, false),
   };
 }
 

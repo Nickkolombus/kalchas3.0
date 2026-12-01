@@ -134,6 +134,8 @@ class StrategyBlock(BaseModel):
     teams: dict[str, TeamStrategyCell]
     threshold: float = 0
     match: int | None = None
+    goal_soon: int | None = None
+    """K block only: chance (0-100) of a goal by either team in the next 20'."""
 
 
 class MatchEventOut(BaseModel):
@@ -591,6 +593,7 @@ def _strategy_blocks(raw: dict[str, Any]) -> dict[str, StrategyBlock]:
             teams=teams,
             threshold=float(block.get("threshold", 0) or 0),
             match=block.get("match"),
+            goal_soon=block.get("goal_soon"),
         )
     return out
 

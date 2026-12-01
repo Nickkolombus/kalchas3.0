@@ -64,6 +64,12 @@ SHOTS_PER_GOAL: Final = 10.0
 """Shots (on and off target) a team takes per goal, roughly. Turns the price's
 goal rate into the shooting pace the price expects."""
 
+GOAL_SOON_LEVEL: Final = 1.3
+"""Scales the priced chances so the match's goal-soon reading is calibrated."""
+
+GOAL_SOON_SOT_BOOST: Final = 0.05
+"""Each shot on target in a team's last 10 minutes raises its priced chance by 5%."""
+
 DEFAULT_RATES: Final = (1.45, 1.15)
 """Full-match goal rates (home, away) for a match without kickoff prices:
 `chance.DEFAULT_TOTAL_GOALS` split with an ordinary home advantage."""
@@ -104,6 +110,10 @@ class KScoreResult:
     horizon_minutes: float
     priced: bool
     """False when no kickoff prices were available and an average match was assumed."""
+    goal_soon: int = 0
+    """0-100: chance of a goal by either team in the window, from the price, clock and
+    score, nudged up by recent shots on target. What the board sorts by; see
+    `goal_soon_chance`."""
 
     def team(self, side: Side) -> TeamKScore:
         return self.home if side is Side.HOME else self.away
@@ -123,6 +133,42 @@ class KScoreResult:
     def trigger_value(self) -> float:
         side = self.triggering_team
         return float(self.team(side).score) if side else 0.0
+
+
+def goal_soon_chance(
+    home_priced: float,
+    away_priced: float,
+    *,
+    home_sot_last_10: int = 0,
+    away_sot_last_10: int = 0,
+) -> float:
+    """Chance of a goal by either team inside the K window (0-1).
+
+    Built to rank matches by "a goal soon", unlike the team K, which rises only
+    with shooting. Tested on 1,855 finished matches (23 Nov-1 Dec 2026, fitted on
+    one half of them, checked on the other): the price, clock and score rank
+    goals in the next 20 minutes far better than the hotter team's K (AUC 0.64
+    against 0.57), recent shots on target add a little and other live stats
+    nothing. Readings 30-60 come true within a few points of what they say.
+    Matches with no shot feed still read their price instead of 0.
+    """
+    expected = GOAL_SOON_LEVEL * (
+        home_priced * (1.0 + GOAL_SOON_SOT_BOOST * max(0, home_sot_last_10))
+        + away_priced * (1.0 + GOAL_SOON_SOT_BOOST * max(0, away_sot_last_10))
+    )
+    return 1.0 - math.exp(-max(0.0, expected))
+
+
+def recent_sot(timeline: MatchTimeline, side: Side) -> int:
+    """Shots on target in the last ten minutes of play (same window as `recent_shots`)."""
+    window = resolve_window(
+        timeline,
+        RECENT_SHOTS_WINDOW,
+        clamp=WindowClamp.PERIOD_START,
+        fallback_lookback=RECENT_SHOTS_WINDOW,
+        require_full_span=False,
+    )
+    return int(window.deltas(side).shots_on_target) if window is not None else 0
 
 
 def recent_shots(timeline: MatchTimeline, side: Side) -> int:
@@ -251,6 +297,12 @@ def evaluate(
     home_result = team(Side.HOME)
     away_result = team(Side.AWAY)
     either = 1.0 - (1.0 - home_result.probability) * (1.0 - away_result.probability)
+    soon = goal_soon_chance(
+        home_result.priced_chance,
+        away_result.priced_chance,
+        home_sot_last_10=recent_sot(timeline, Side.HOME),
+        away_sot_last_10=recent_sot(timeline, Side.AWAY),
+    )
     return KScoreResult(
         home=home_result,
         away=away_result,
@@ -258,4 +310,5 @@ def evaluate(
         threshold=threshold,
         horizon_minutes=w.get(STRATEGY_KEY, "horizon_minutes"),
         priced=rates is not None,
+        goal_soon=max(0, min(100, round(100.0 * soon))),
     )

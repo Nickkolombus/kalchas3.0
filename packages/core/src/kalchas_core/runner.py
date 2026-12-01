@@ -767,6 +767,7 @@ def board_snapshot(
             },
             "threshold": th[7],
             "match": ks.match_score,
+            "goal_soon": ks.goal_soon,
         },
         "pi1": {
             "teams": {

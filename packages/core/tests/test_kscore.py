@@ -215,3 +215,13 @@ class TestTrigger:
         result = evaluate(shooting(30, home=9, away=2), threshold=1, **STRONG_HOME)
         assert result.triggering_team is Side.HOME
         assert result.trigger_value == float(result.home.score)
+
+
+def test_goal_soon_reads_the_price_without_shots_and_rises_with_shots_on_target() -> None:
+    from kalchas_core.strategies.kscore import goal_soon_chance
+
+    quiet = goal_soon_chance(0.25, 0.15)
+    assert 0.35 < quiet < 0.45  # 1 - exp(-1.3 x 0.40)
+    busy = goal_soon_chance(0.25, 0.15, home_sot_last_10=4)
+    assert busy > quiet
+    assert goal_soon_chance(0.0, 0.0) == 0.0
