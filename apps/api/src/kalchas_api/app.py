@@ -376,6 +376,11 @@ class SweetSpotOut(BaseModel):
     include_injury_time: bool = False
 
 
+class BoardDisplayOut(BaseModel):
+    xg_margin: float = 0.0
+    """xG shows in white only when it is above the team's goals by at least this."""
+
+
 class PresenceCountryOut(BaseModel):
     code: str
     count: int
@@ -391,6 +396,7 @@ class LiveResponse(BaseModel):
     source: str
     recent_alerts: list[RecentAlertOut] = Field(default_factory=list)
     sweet_spot: SweetSpotOut = Field(default_factory=SweetSpotOut)
+    board: BoardDisplayOut = Field(default_factory=BoardDisplayOut)
     presence: PresenceOut = Field(default_factory=PresenceOut)
 
 
@@ -979,10 +985,13 @@ def _build_live_response() -> LiveResponse:
         logger.exception("live feed unavailable")
         raise HTTPException(status_code=503, detail=f"live feed unavailable: {exc}") from exc
     sweet_spot = SweetSpotOut()
+    board = BoardDisplayOut()
     try:
         from kalchas_db.settings import get_board_settings
 
-        sweet_spot = SweetSpotOut.model_validate(get_board_settings(dsn))
+        settings = get_board_settings(dsn)
+        sweet_spot = SweetSpotOut.model_validate(settings)
+        board = BoardDisplayOut(xg_margin=float(settings.get("xg_margin") or 0))
     except Exception:  # noqa: BLE001 — missing board_settings must not take down live
         sweet_spot = SweetSpotOut()
     return LiveResponse(
@@ -990,6 +999,7 @@ def _build_live_response() -> LiveResponse:
         source="postgres",
         recent_alerts=recent_alerts,
         sweet_spot=sweet_spot,
+        board=board,
     )
 
 

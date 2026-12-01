@@ -118,6 +118,8 @@ class VariousIn(BaseModel):
     ht2_start: int = Field(ge=0, le=130)
     ht2_end: int = Field(ge=0, le=130)
     include_injury_time: bool = False
+    xg_margin: float = Field(0.0, ge=0, le=3)
+    """xG must be at least this far above a team's goals to show in white on the board."""
 
 
 class DiscordSettingsIn(BaseModel):
@@ -1126,7 +1128,7 @@ def get_various(request: Request) -> dict[str, Any]:
     try:
         return {"various": get_board_settings(_dsn())}
     except Exception:  # noqa: BLE001 — missing table falls back to defaults
-        return {"various": SweetSpotWindows().as_dict()}
+        return {"various": {**SweetSpotWindows().as_dict(), "xg_margin": 0.0}}
 
 
 @router.put("/various")

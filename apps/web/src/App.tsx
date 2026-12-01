@@ -1,5 +1,7 @@
 import {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -152,6 +154,7 @@ type LiveResponse = {
   source: string;
   recent_alerts?: RecentAlert[];
   sweet_spot?: SweetSpot;
+  board?: { xg_margin?: number };
   presence?: Presence;
 };
 type FeedStatus = {
@@ -1151,12 +1154,20 @@ function stratCellText(
  * Shade for one team's xG: full white only while xG is above the goals that team
  * has scored (the chances still "owe" a goal), dim otherwise.
  */
-function xgStepClass(match: LiveMatch, side: BoardSide, value: number | null | undefined): string {
+function xgStepClass(
+  match: LiveMatch,
+  side: BoardSide,
+  value: number | null | undefined,
+  margin: number,
+): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return " is-strat-step-83";
   const [home, away] = parseScore(match.score);
-  const goals = side === "home" ? home : away;
-  return value > goals ? "" : " is-strat-step-83";
+  const lead = Math.round((value - (side === "home" ? home : away)) * 100) / 100;
+  return lead > 0 && lead >= margin ? "" : " is-strat-step-83";
 }
+
+/** Admin's xG margin (Various settings), read by every xG cell on the board. */
+const XgMarginContext = createContext(0);
 
 /** Shade for a strategy or xG value on the board. */
 function cellStepClass(
@@ -1166,8 +1177,9 @@ function cellStepClass(
   value: number | null | undefined,
   threshold?: number | null,
   triggered?: boolean,
+  xgMargin = 0,
 ): string {
-  if (key === "xg") return xgStepClass(match, side, value);
+  if (key === "xg") return xgStepClass(match, side, value, xgMargin);
   return stratValueStepClass(key, value, threshold, triggered);
 }
 
@@ -1217,6 +1229,7 @@ function StratCell({
   const away = block?.teams?.away;
   const extras = { suffix: col.suffix, signed: col.signed };
   const fires = col.key !== "xg";
+  const xgMargin = useContext(XgMarginContext);
   const lead = hoverLead(
     fires ? home : { value: home?.value },
     fires ? away : { value: away?.value },
@@ -1244,13 +1257,13 @@ function StratCell({
       >
         <div className="band">
           <div
-            className={`band-line team-row${fires && home?.triggered ? " trig" : ""}${cellStepClass(match, col.key, "home", home?.value, block?.threshold, fires && home?.triggered)}`}
+            className={`band-line team-row${fires && home?.triggered ? " trig" : ""}${cellStepClass(match, col.key, "home", home?.value, block?.threshold, fires && home?.triggered, xgMargin)}`}
           >
             <span className="tag">H</span>
             <span className="val">{cellText(col.key, home, col.digits, extras)}</span>
           </div>
           <div
-            className={`band-line team-row${fires && away?.triggered ? " trig" : ""}${cellStepClass(match, col.key, "away", away?.value, block?.threshold, fires && away?.triggered)}`}
+            className={`band-line team-row${fires && away?.triggered ? " trig" : ""}${cellStepClass(match, col.key, "away", away?.value, block?.threshold, fires && away?.triggered, xgMargin)}`}
           >
             <span className="tag">A</span>
             <span className="val">{cellText(col.key, away, col.digits, extras)}</span>
@@ -2065,6 +2078,7 @@ function mobileStrat(
   match: LiveMatch,
   col: (typeof STRAT_COLS)[number],
   side: BoardSide,
+  xgMargin = 0,
 ): { text: string; cls: string } {
   const block = stratBlock(match, col.key);
   const cell = block?.teams?.[side];
@@ -2075,7 +2089,9 @@ function mobileStrat(
   const word = text === FORM_BAR_DONE || text === FORM_BAR_AHEAD ? " is-word" : "";
   return {
     text,
-    cls: trig ? " is-trig" : `${cellStepClass(match, col.key, side, cell?.value, block?.threshold, false)}${word}`,
+    cls: trig
+      ? " is-trig"
+      : `${cellStepClass(match, col.key, side, cell?.value, block?.threshold, false, xgMargin)}${word}`,
   };
 }
 
@@ -2163,6 +2179,7 @@ function MobileLensHead({
 }
 
 function MobileLensCells({ match, lens }: { match: LiveMatch; lens: MobileLens }) {
+  const xgMargin = useContext(XgMarginContext);
   if (lens === "signals") {
     const k = mobileK(match);
     return (
@@ -2171,8 +2188,8 @@ function MobileLensCells({ match, lens }: { match: LiveMatch; lens: MobileLens }
           <span className={`m-k${k.cls}`}>{k.text}</span>
         </div>
         {STRAT_COLS.map((c) => {
-          const home = mobileStrat(match, c, "home");
-          const away = mobileStrat(match, c, "away");
+          const home = mobileStrat(match, c, "home", xgMargin);
+          const away = mobileStrat(match, c, "away", xgMargin);
           return (
             <div key={c.key} className={`m-cell m-tone-${c.tone}`}>
               <span className={`m-v${home.cls}`}>{home.text}</span>
@@ -2308,6 +2325,7 @@ function MobileCard({
   onOpenFull: () => void;
 }) {
   const [tipKey, setTipKey] = useState<string | null>(null);
+  const xgMargin = useContext(XgMarginContext);
   const homeLogo = match.home_team_logo || apifootballBadgeUrl(match.home_team_id, match.home_team);
   const awayLogo = match.away_team_logo || apifootballBadgeUrl(match.away_team_id, match.away_team);
   const k = mobileK(match);
@@ -2359,8 +2377,8 @@ function MobileCard({
       </div>
       <div className="m-card-strip">
         {STRAT_COLS.map((c) => {
-          const home = mobileStrat(match, c, "home");
-          const away = mobileStrat(match, c, "away");
+          const home = mobileStrat(match, c, "home", xgMargin);
+          const away = mobileStrat(match, c, "away", xgMargin);
           return (
             <button
               key={c.key}
@@ -2858,6 +2876,7 @@ export function App() {
   const [hideTslgUnder10, setHideTslgUnder10] = useState(true);
   const [sweetSpotOnly, setSweetSpotOnly] = useState(false);
   const [sweetSpot, setSweetSpot] = useState<SweetSpot>(DEFAULT_SWEET_SPOT);
+  const [xgMargin, setXgMargin] = useState(0);
   const [presence, setPresence] = useState<Presence | null>(null);
   const [visitor] = useState<string>(() => visitorId());
   const [selectedId, setSelectedId] = useState<string | null>(() => {
@@ -2886,6 +2905,8 @@ export function App() {
       setMatches(rows);
       setRecentAlerts(body.recent_alerts || []);
       if (body.sweet_spot) setSweetSpot(body.sweet_spot);
+      const margin = Number(body.board?.xg_margin);
+      if (Number.isFinite(margin)) setXgMargin(margin);
       setPresence(body.presence || null);
       setError(null);
       setUpdatedAt(new Date());
@@ -3095,7 +3116,8 @@ export function App() {
   }
 
   return (
-    <div className="shell">
+    <XgMarginContext.Provider value={xgMargin}>
+      <div className="shell">
       <header className="hero">
         <div className="hero-left">
           <BrandIdentity>
@@ -3437,6 +3459,7 @@ export function App() {
         />
       ) : null}
       <PresenceTile presence={presence} />
-    </div>
+      </div>
+    </XgMarginContext.Provider>
   );
 }

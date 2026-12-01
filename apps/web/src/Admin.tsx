@@ -61,6 +61,8 @@ type SweetSpotConfig = {
   ht2_start: number;
   ht2_end: number;
   include_injury_time: boolean;
+  /** xG must be at least this far above a team's goals to show in white on the board. */
+  xg_margin: number;
 };
 
 const DEFAULT_SWEET_SPOT: SweetSpotConfig = {
@@ -69,6 +71,7 @@ const DEFAULT_SWEET_SPOT: SweetSpotConfig = {
   ht2_start: 72,
   ht2_end: 88,
   include_injury_time: false,
+  xg_margin: 0,
 };
 
 const DEFAULT_DISCORD: DiscordState = {
@@ -1225,6 +1228,8 @@ function SweetSpotCard({
 }) {
   const first = halfCheck(value.ht1_start, value.ht1_end, 0, 45);
   const second = halfCheck(value.ht2_start, value.ht2_end, 45, 90);
+  const margin = Number(value.xg_margin ?? 0);
+  const marginOk = Number.isFinite(margin) && margin >= 0 && margin <= 3;
   const changes = (Object.keys(value) as (keyof SweetSpotConfig)[]).filter((k) => value[k] !== saved[k]).length;
   const set = (field: keyof SweetSpotConfig, raw: string) => onChange({ ...value, [field]: Number(raw) });
 
@@ -1317,9 +1322,36 @@ function SweetSpotCard({
           </label>
         </section>
       </article>
+      <article className="kit-card">
+        <section className="adm-sec">
+          <h3>xG on the board</h3>
+          <p>
+            A team's xG shows in white only when it is ahead of the goals that team has scored by at least this
+            much; otherwise it is dim. 0 lights any xG above the goals.
+          </p>
+          <div className="adm-fields">
+            <Field
+              label="xG must lead the team's goals by"
+              help={`At ${Number.isFinite(margin) ? margin.toFixed(2) : "0.00"}, a team on 1 goal shows white from ${(1 + Math.max(Number.isFinite(margin) ? margin : 0, 0.01)).toFixed(2)} xG`}
+              changed={value.xg_margin !== saved.xg_margin}
+            >
+              <input
+                type="number"
+                min={0}
+                max={3}
+                step={0.01}
+                className={marginOk ? "" : "is-bad"}
+                value={Number.isFinite(margin) ? margin : 0}
+                onChange={(e) => onChange({ ...value, xg_margin: Number(e.target.value) })}
+              />
+            </Field>
+          </div>
+        </section>
+      </article>
       {changes && !(first && second) ? <p className="kit-error">Fix the highlighted half before saving.</p> : null}
+      {changes && !marginOk ? <p className="kit-error">The xG margin must be between 0 and 3.</p> : null}
       <SaveBar
-        count={first && second ? changes : 0}
+        count={first && second && marginOk ? changes : 0}
         busy={busy}
         note="The live board picks them up on its next refresh."
         onSave={onSave}

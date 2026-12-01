@@ -493,7 +493,7 @@ GET_BOARD_SETTINGS = text(
     """
     SELECT sweet_spot_ht1_start, sweet_spot_ht1_end,
            sweet_spot_ht2_start, sweet_spot_ht2_end,
-           sweet_spot_include_injury
+           sweet_spot_include_injury, xg_margin
     FROM board_settings
     WHERE id = 1
     """
@@ -508,6 +508,7 @@ UPSERT_BOARD_SETTINGS = text(
         sweet_spot_ht2_start,
         sweet_spot_ht2_end,
         sweet_spot_include_injury,
+        xg_margin,
         updated_at
     )
     VALUES (
@@ -517,6 +518,7 @@ UPSERT_BOARD_SETTINGS = text(
         :ht2_start,
         :ht2_end,
         :include_injury_time,
+        :xg_margin,
         NOW()
     )
     ON CONFLICT (id) DO UPDATE SET
@@ -525,6 +527,7 @@ UPSERT_BOARD_SETTINGS = text(
         sweet_spot_ht2_start = EXCLUDED.sweet_spot_ht2_start,
         sweet_spot_ht2_end = EXCLUDED.sweet_spot_ht2_end,
         sweet_spot_include_injury = EXCLUDED.sweet_spot_include_injury,
+        xg_margin = EXCLUDED.xg_margin,
         updated_at = NOW()
     """
 )
@@ -536,6 +539,20 @@ def _clamp_board_minute(value: Any, default: int) -> int:
     except (TypeError, ValueError):
         minute = default
     return max(0, min(130, minute))
+
+
+XG_MARGIN_MAX = 3.0
+"""Largest xG margin the board accepts."""
+
+
+def _clamp_xg_margin(value: Any) -> float:
+    try:
+        margin = float(value)
+    except (TypeError, ValueError):
+        margin = 0.0
+    if margin != margin:  # NaN
+        margin = 0.0
+    return round(max(0.0, min(XG_MARGIN_MAX, margin)), 2)
 
 
 def normalize_board_settings(fields: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -558,6 +575,7 @@ def normalize_board_settings(fields: dict[str, Any] | None = None) -> dict[str, 
         "ht2_start": ht2[0],
         "ht2_end": ht2[1],
         "include_injury_time": bool(data.get("include_injury_time", False)),
+        "xg_margin": _clamp_xg_margin(data.get("xg_margin", 0)),
     }
 
 
@@ -575,6 +593,7 @@ def get_board_settings(dsn: str) -> dict[str, Any]:
             "ht2_start": row["sweet_spot_ht2_start"],
             "ht2_end": row["sweet_spot_ht2_end"],
             "include_injury_time": row["sweet_spot_include_injury"],
+            "xg_margin": row["xg_margin"],
         }
     )
 
