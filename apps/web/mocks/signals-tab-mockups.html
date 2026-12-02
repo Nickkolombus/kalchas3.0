@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Signals tab mockups</title>
+<link rel="stylesheet" href="../src/styles/tokens.css" />
+<link rel="stylesheet" href="../src/styles/app.css" />
+<link rel="stylesheet" href="../src/styles/watchlist.css" />
+<style>
+  body { background: var(--bg); color: var(--text); font-family: var(--font-body); margin: 0; }
+  .mk-page { max-width: 820px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+  .mk-page > h1 { font-size: 1.3rem; font-weight: 600; margin: 0 0 0.35rem; }
+  .mk-page > p { color: var(--text-2); margin: 0 0 0.6rem; line-height: 1.5; font-size: 0.9rem; }
+  .mk-switch { display: flex; gap: 0.5rem; margin: 0.9rem 0 0.6rem; flex-wrap: wrap; }
+  .mk-switch button { font: inherit; font-size: 0.86rem; font-weight: 600; color: var(--text-2); background: transparent;
+    border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem 0.85rem; cursor: pointer; text-align: left; }
+  .mk-switch button small { display: block; font-weight: 400; color: var(--muted); font-size: 0.76rem; margin-top: 2px; }
+  .mk-switch button.on { border-color: var(--accent); color: var(--text); }
+  .mk-switch.is-small button { padding: 0.35rem 0.7rem; font-size: 0.8rem; }
+
+  .wl-vars { --wl-surface: #0c1520; --wl-surface-2: #121d29; --wl-strong: #2fd39a; --wl-look: #e6b450;
+    --wl-track: rgba(255,255,255,0.07); --home: var(--accent); --away: #6f9bd1; font-variant-numeric: tabular-nums; }
+
+  /* the pop-up at its real width */
+  .mk-pop { width: 756px; max-width: 100%; border: 1px solid var(--border); border-radius: 12px; background: var(--wl-surface);
+    box-shadow: 0 24px 64px rgba(0,0,0,0.45); overflow: hidden; margin-top: 1rem; }
+  .mk-head { padding: 1rem 1.1rem 0.9rem; }
+  .mk-crumb { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.8rem; margin-bottom: 0.8rem; }
+  .mk-close { font: inherit; font-size: 0.8rem; color: var(--text-2); background: none; border: 1px solid var(--border); border-radius: 6px; padding: 0.3rem 0.6rem; }
+  .mk-vs { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 1rem; }
+  .mk-vs b { font-size: 1.05rem; }
+  .mk-vs .is-away { text-align: right; }
+  .mk-score { text-align: center; }
+  .mk-score b { font-size: 1.9rem; display: block; }
+  .mk-score span { color: var(--muted); font-size: 0.8rem; }
+  .mk-tabs { display: flex; gap: 0.25rem; padding: 0 0.9rem; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .mk-tabs span { font-size: 0.9rem; font-weight: 600; color: var(--muted); padding: 0.75rem 0.55rem 0.65rem; border-bottom: 2px solid transparent; }
+  .mk-tabs span.on { color: var(--text); border-bottom-color: var(--accent); }
+  .mk-sec { padding: 1.1rem; border-bottom: 1px solid var(--border); }
+  .mk-sec:last-child { border-bottom: 0; }
+  .mk-sec h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+  .mk-sub { color: var(--muted); font-size: 0.82rem; line-height: 1.45; margin: 0; }
+  .mk-keys { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--muted); margin: 0.7rem 0 0.2rem; }
+  .mk-keys i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 0.35rem; vertical-align: -1px; }
+
+  /* ---------- A: like the Stats tab ---------- */
+  .a-read { font-size: 0.95rem; line-height: 1.5; margin: 0.15rem 0 0; color: var(--text); }
+  .a-k { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 1rem; margin-top: 0.9rem; }
+  .a-k .n { font-size: 1.6rem; font-weight: 700; }
+  .a-k .is-away { text-align: right; }
+  .a-k .mid { text-align: center; font-size: 0.8rem; color: var(--muted); padding-bottom: 0.35rem; }
+  .a-k .mid b { display: block; color: var(--text); font-size: 0.86rem; }
+  .a-row { padding: 0.55rem 0 0.6rem; border-top: 1px solid var(--border); }
+  .a-top { display: grid; grid-template-columns: 4rem 1fr 4rem; align-items: baseline; }
+  .a-top b { font-weight: 600; font-size: 0.95rem; }
+  .a-top b:last-child { text-align: right; }
+  .a-top b.is-on { color: var(--wl-strong); }
+  .a-top b.is-dim { color: var(--muted); font-weight: 500; }
+  .a-name { text-align: center; font-size: 0.86rem; }
+  .a-name small { display: block; color: var(--muted); font-size: 0.74rem; margin-top: 1px; }
+  .a-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 0.4rem; }
+  .a-half { position: relative; height: 6px; border-radius: 3px; background: var(--wl-track); }
+  .a-half i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+  .a-half.is-home i { right: 0; background: color-mix(in srgb, var(--home) 55%, transparent); }
+  .a-half.is-away i { left: 0; background: color-mix(in srgb, var(--away) 55%, transparent); }
+  .a-half i.is-on { background: var(--wl-strong); }
+  .a-half u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text-2); border-radius: 1px; }
+  .a-tag { display: inline-block; font-size: 0.7rem; font-weight: 600; color: #04120c; background: var(--wl-strong); border-radius: 4px;
+    padding: 0 0.3rem; margin: 0 0.3rem; vertical-align: 1px; }
+
+  /* ---------- B: the read first ---------- */
+  .b-head { font-size: 1.02rem; line-height: 1.5; margin: 0.1rem 0 0; }
+  .b-cols { display: grid; grid-template-columns: 1fr 1fr; }
+  .b-col { padding: 1rem 1.1rem 1.1rem; min-width: 0; }
+  .b-col + .b-col { border-left: 1px solid var(--border); }
+  .b-col h4 { margin: 0 0 0.15rem; font-size: 0.95rem; display: flex; align-items: center; gap: 0.45rem; }
+  .b-col h4 i { width: 9px; height: 9px; border-radius: 2px; }
+  .b-col > p { margin: 0 0 0.6rem; color: var(--muted); font-size: 0.8rem; }
+  .b-item { padding: 0.55rem 0; border-top: 1px solid var(--border); }
+  .b-line { display: flex; justify-content: space-between; gap: 0.6rem; font-size: 0.86rem; line-height: 1.35; }
+  .b-line span { color: var(--text); }
+  .b-line b { font-weight: 600; white-space: nowrap; }
+  .b-meter { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.35rem; font-size: 0.74rem; color: var(--muted); }
+  .b-track { position: relative; flex: 1; height: 5px; border-radius: 3px; background: var(--wl-track); }
+  .b-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+  .b-track u { position: absolute; right: 0; top: -3px; bottom: -3px; width: 2px; background: var(--text-2); }
+  .b-item.is-on .b-line b, .b-item.is-on .b-meter em { color: var(--wl-strong); }
+  .b-meter em { font-style: normal; white-space: nowrap; min-width: 6.5rem; text-align: right; }
+  .b-quiet { margin-top: 0.4rem; padding-top: 0.55rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.8rem; line-height: 1.45; }
+  .b-quiet b { color: var(--text-2); font-weight: 500; }
+
+  @media (max-width: 640px) {
+    .b-cols { grid-template-columns: 1fr; }
+    .b-col + .b-col { border-left: 0; border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<main class="mk-page">
+  <h1>Signals tab: two directions</h1>
+  <p>Both use Recoleta–Libertad at 42' from your screenshot, at the pop-up's new 756px width. The second switch shows the same layout when alerts are firing (made-up numbers) so you can see the "alert" look.</p>
+  <div class="mk-switch" id="dir">
+    <button data-v="a" class="on">A · Like the Stats tab<small>Mirrored team bars, alert line marked on each bar</small></button>
+    <button data-v="b">B · The read first<small>Per team, in words, sorted by how close to an alert</small></button>
+  </div>
+  <div class="mk-switch is-small" id="state">
+    <button data-v="real" class="on">This match (no alerts)</button>
+    <button data-v="hot">Example with alerts firing</button>
+  </div>
+
+  <div class="mk-pop wl-vars">
+    <div class="mk-head">
+      <div class="mk-crumb"><span>Copa Paraguay · Semi-finals</span><span class="mk-close">Close</span></div>
+      <div class="mk-vs">
+        <b id="hn"></b>
+        <div class="mk-score"><b id="sc"></b><span id="mn"></span></div>
+        <b class="is-away" id="an"></b>
+      </div>
+    </div>
+    <div class="mk-tabs"><span>Stats</span><span>Timeline</span><span>Before kick-off</span><span class="on">Signals</span><span>Line-ups</span></div>
+    <div id="body"></div>
+  </div>
+</main>
+
+<script>
+/* Thresholds are the live alert lines (runner.DEFAULT_THRESHOLDS); the panel
+   sends each one as strategy_status[key].threshold. Efficiency has none. */
+const SIGNALS = [
+  { key: "kscore", name: "K-Score", line: 60, min: 0, max: 100, d: 0, what: "All the signals in one number" },
+  { key: "d5", name: "5-minute pressure", line: 7, min: 0, max: 12, d: 1, what: "Dangerous attacks in the last 5 minutes" },
+  { key: "pi", name: "Sustained pressure", line: 75, min: 0, max: 100, d: 0, what: "Pressure over about 10 minutes" },
+  { key: "r3", name: "Unrealised goals", line: 1.5, min: 0, max: 3, d: 1, what: "Goals their chances say they're owed" },
+  { key: "fb", name: "Form Bar", line: 1.0, min: 0, max: 2, d: 1, what: "Goals behind what their form expects" },
+  { key: "eff", name: "Efficiency", line: null, min: 0, max: 100, d: 0, what: "Attacks turned into shots, out of 100" },
+];
+
+const STATES = {
+  real: { home: "Recoleta", away: "Libertad Asuncion", short: { home: "Recoleta", away: "Libertad" }, score: [0, 1], minute: 42,
+    v: { kscore: [29, 3], d5: [6.5, 0.5], pi: [53, 6], r3: [0.4, -0.4], fb: [0.5, "done"], eff: [57, 7] } },
+  hot: { home: "Recoleta", away: "Libertad Asuncion", short: { home: "Recoleta", away: "Libertad" }, score: [0, 1], minute: 71,
+    v: { kscore: [68, 12], d5: [9.5, 1], pi: [84, 15], r3: [1.7, -0.6], fb: [1.2, "done"], eff: [61, 18] } },
+};
+
+let dir = "a", state = "real";
+
+const pct = (s, v) => (v === "done" ? 0 : Math.max(0, Math.min(100, ((v - s.min) / (s.max - s.min)) * 100)));
+const fmt = (s, v) => (v === "done" ? "Done" : Number(v).toFixed(s.d));
+const on = (s, v) => s.line != null && v !== "done" && v >= s.line;
+
+/* How a team stands on one signal, in words. */
+function read(s, v, team) {
+  if (s.key === "fb" && v === "done") return { text: `Already have the goals their form expects`, level: 0 };
+  if (s.key === "r3" && v < 0) return { text: `Scored more than their chances deserve`, level: 0 };
+  if (s.key === "eff") return { text: v >= 50 ? "Turning attacks into shots well" : v >= 20 ? "Turning some attacks into shots" : "Attacks aren't becoming shots", level: v >= 50 ? 0.5 : 0 };
+  const r = v / s.line;
+  const words = {
+    kscore: ["Not a pick yet", "Building towards a pick", "Picked match"],
+    d5: ["Quiet in the last 5 minutes", "Pushing in the last 5 minutes", "A wave of attacks right now"],
+    pi: ["Little pressure over 10 minutes", "Pressure building over 10 minutes", "Sustained siege"],
+    r3: ["Chances and score about even", "Chances say a goal is owed", "A goal is overdue"],
+    fb: ["On their usual scoring pace", "Behind their usual scoring pace", "A goal behind their form"],
+  }[s.key];
+  return { text: r >= 1 ? words[2] : r >= 0.4 ? words[1] : words[0], level: r };
+}
+
+function headline(st) {
+  const [h, a] = st.score;
+  const hv = st.v, n = st.short;
+  const pusher = hv.pi[0] > hv.pi[1] * 2 ? "home" : hv.pi[1] > hv.pi[0] * 2 ? "away" : null;
+  const leader = h > a ? "home" : a > h ? "away" : null;
+  const alerts = [];
+  SIGNALS.forEach((s) => ["home", "away"].forEach((side, i) => { if (on(s, hv[s.key][i])) alerts.push({ s, side }); }));
+  let first;
+  if (pusher && leader && pusher !== leader) first = `${n[leader]} lead ${Math.max(h, a)}–${Math.min(h, a)}, but ${n[pusher]} are doing the pushing.`;
+  else if (pusher) first = `${n[pusher]} are doing the pushing.`;
+  else first = `Neither side is on top right now.`;
+  let second;
+  if (!alerts.length) {
+    const near = SIGNALS.filter((s) => s.line != null).flatMap((s) => [0, 1].map((i) => ({ s, i, r: hv[s.key][i] === "done" ? 0 : hv[s.key][i] / s.line })))
+      .sort((x, y) => y.r - x.r)[0];
+    second = near && near.r >= 0.6
+      ? `Nothing has reached an alert line yet. Closest: ${n[near.i ? "away" : "home"]}'s ${near.s.name.toLowerCase()}, ${fmt(near.s, hv[near.s.key][near.i])} with the alert at ${near.s.line}.`
+      : `Nothing is near an alert line.`;
+  } else {
+    const names = alerts.map((x) => (["kscore", "fb"].includes(x.s.key) ? x.s.name : x.s.name.toLowerCase()));
+    second = `${alerts.length} alert line${alerts.length > 1 ? "s" : ""} passed for ${n[alerts[0].side]}: ${names.join(", ").replace(/, ([^,]*)$/, " and $1")}.`;
+  }
+  return `${first} ${second}`;
+}
+
+function renderA(st) {
+  const k = SIGNALS[0];
+  const kv = st.v.kscore;
+  const rows = SIGNALS.slice(1).map((s) => {
+    const [h, a] = st.v[s.key];
+    const side = (v, cls) => `<div class="a-half ${cls}"><i class="${on(s, v) ? "is-on" : ""}" style="width:${Math.max(2, pct(s, v))}%"></i>${
+      s.line != null ? `<u style="${cls === "is-home" ? "right" : "left"}:calc(${pct(s, s.line)}% - 1px)"></u>` : ""}</div>`;
+    const val = (v) => `<b class="${on(s, v) ? "is-on" : v === "done" ? "is-dim" : ""}">${fmt(s, v)}</b>`;
+    return `<div class="a-row">
+      <div class="a-top">${val(h)}<div class="a-name">${s.name}${on(s, h) || on(s, a) ? '<span class="a-tag">Alert</span>' : ""}<small>${s.line != null ? `${s.what} · alert at ${s.line}` : s.what}</small></div>${val(a)}</div>
+      <div class="a-bars">${side(h, "is-home")}${side(a, "is-away")}</div></div>`;
+  }).join("");
+  return `<section class="mk-sec">
+      <h3>Right now</h3>
+      <p class="a-read">${headline(st)}</p>
+      <div class="a-k">
+        <div><span class="n" style="color:${on(k, kv[0]) ? "var(--wl-strong)" : "inherit"}">${kv[0]}</span></div>
+        <div class="mid"><b>K-Score</b>out of 100 · a pick at 60</div>
+        <div class="is-away"><span class="n" style="color:${on(k, kv[1]) ? "var(--wl-strong)" : "inherit"}">${kv[1]}</span></div>
+      </div>
+      <div class="a-bars" style="margin-top:0.5rem">
+        <div class="a-half is-home"><i class="${on(k, kv[0]) ? "is-on" : ""}" style="width:${pct(k, kv[0])}%"></i><u style="right:calc(60% - 1px)"></u></div>
+        <div class="a-half is-away"><i class="${on(k, kv[1]) ? "is-on" : ""}" style="width:${pct(k, kv[1])}%"></i><u style="left:calc(60% - 1px)"></u></div>
+      </div>
+    </section>
+    <section class="mk-sec">
+      <h3>Signal by signal</h3>
+      <p class="mk-sub">The white mark on each bar is the alert line. A bar turns green once a team passes it. Tap a name for how it's worked out.</p>
+      <div class="mk-keys"><span><i style="background:var(--home)"></i>${st.home}</span><span>${st.away}<i style="background:var(--away)"></i></span></div>
+      ${rows}
+    </section>`;
+}
+
+function renderB(st) {
+  const col = (side, i) => {
+    const items = SIGNALS.slice(1).map((s) => ({ s, v: st.v[s.key][i], r: read(s, st.v[s.key][i]) }));
+    const live = items.filter((x) => x.s.line != null && x.r.level >= 0.4).sort((x, y) => y.r.level - x.r.level);
+    const quiet = items.filter((x) => !live.includes(x));
+    const color = side === "home" ? "var(--home)" : "var(--away)";
+    const k = st.v.kscore[i];
+    const sum = k >= 60 ? "A picked match" : k >= 40 ? "Worth watching" : live.length ? "Some pressure, no alert" : "Quiet";
+    return `<div class="b-col">
+      <h4><i style="background:${color}"></i>${st[side]}</h4>
+      <p>K-Score ${k} · ${sum}</p>
+      ${live.map(({ s, v, r }) => {
+        const fill = Math.min(100, Math.max(3, (v / s.line) * 100));
+        const lit = on(s, v);
+        return `<div class="b-item${lit ? " is-on" : ""}">
+          <div class="b-line"><span>${r.text}</span><b>${fmt(s, v)}</b></div>
+          <div class="b-meter"><span class="b-track"><i style="width:${fill}%;background:${lit ? "var(--wl-strong)" : color}"></i><u></u></span>
+          <em>${lit ? `Alert · ${s.name}` : `${s.name}, alert at ${s.line}`}</em></div></div>`;
+      }).join("") || ""}
+      <div class="b-quiet">${quiet.map(({ s, v, r }) => `<b>${s.name} ${fmt(s, v)}</b>: ${r.text.toLowerCase()}.`).join(" ")}</div>
+    </div>`;
+  };
+  return `<section class="mk-sec">
+      <h3>Right now</h3>
+      <p class="b-head">${headline(st)}</p>
+    </section>
+    <div class="b-cols">${col("home", 0)}${col("away", 1)}</div>
+    <section class="mk-sec" style="border-top:1px solid var(--border)"><p class="mk-sub">Each line fills towards its alert line, the white mark at the end. Signals with nothing going on are listed underneath in one sentence.</p></section>`;
+}
+
+function render() {
+  const st = STATES[state];
+  document.getElementById("hn").textContent = st.home;
+  document.getElementById("an").textContent = st.away;
+  document.getElementById("sc").textContent = `${st.score[0]}–${st.score[1]}`;
+  document.getElementById("mn").textContent = `Live · ${st.minute}'`;
+  document.getElementById("body").innerHTML = dir === "a" ? renderA(st) : renderB(st);
+}
+for (const [id, set] of [["dir", (v) => (dir = v)], ["state", (v) => (state = v)]]) {
+  document.getElementById(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    set(b.dataset.v);
+    document.querySelectorAll(`#${id} button`).forEach((x) => x.classList.toggle("on", x === b));
+    render();
+  });
+}
+render();
+</script>
+</body>
+</html>
