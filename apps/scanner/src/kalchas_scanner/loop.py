@@ -106,6 +106,45 @@ def _in_first_half(status_short: str | None) -> bool:
     return (status_short or "").strip().upper() in {"1H", "HT"}
 
 
+PRICE_TRIGGERED_STRATEGIES = frozenset({"fh_goal"})
+"""Strategies whose `tips_min_price` is also their fire trigger: they wait for
+the live Over (goals so far + 0.5) price to reach it, then fire."""
+
+
+def fire_prices_from_rules(
+    rules: list[dict[str, Any]], key_by_slot: dict[int, str] | None = None
+) -> dict[int, float]:
+    """slot -> fire price, for price-triggered strategies with a minimum set."""
+    if key_by_slot is None:
+        from kalchas_db.settings import KEY_BY_SLOT
+
+        key_by_slot = KEY_BY_SLOT
+    out: dict[int, float] = {}
+    for row in rules:
+        try:
+            slot = int(row["strategy_slot"])
+            price = float(row.get("tips_min_price") or 0)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if key_by_slot.get(slot) in PRICE_TRIGGERED_STRATEGIES and price > 1.0:
+            out[slot] = price
+    return out
+
+
+def line_price(odds: dict | None, *, goals: int, first_half: bool) -> float | None:
+    """Live price of Over (goals so far + 0.5) in the current half, from the
+    `_live_goal_odds` record (h1 / ft keyed "0.5", "1.5", ...)."""
+    book = (odds or {}).get("h1" if first_half else "ft")
+    if not isinstance(book, dict):
+        return None
+    entry = book.get(f"{goals + 0.5:.1f}")
+    try:
+        price = float((entry or {}).get("over"))
+    except (TypeError, ValueError):
+        return None
+    return price if price > 1.0 else None
+
+
 def _side_counts(block: dict | None, key: str) -> dict[str, int]:
     row = (block or {}).get(key) or {}
     try:
@@ -198,6 +237,9 @@ class Scanner:
     """slot -> what its alerts settle on (`strategy_rules.market`); goal if absent."""
     silent_slots: frozenset[int] = frozenset({8})
     """Slots whose alerts are recorded but not posted (`post_alerts` off)."""
+    fire_prices: dict[int, float] = field(default_factory=dict)
+    """slot -> live price its line must reach before it fires (1H goal's
+    `tips_min_price`). Absent = fire as soon as the strategy says so."""
     _first_half_chances: dict[str, float] = field(default_factory=dict)
     """match id -> chance of a goal before half-time (0-1), from the watchlist:
     the board's "1H goal" tag and the 1H goal strategy (slot 9)."""
@@ -398,6 +440,30 @@ class Scanner:
         if live is not None and fresh_live_line({"live": live}) is None:
             live = None
         return compose_odds_record(kickoff=self._odds_by_match.get(match_id), live=live)
+
+    def _price_reached(
+        self,
+        match_id: str,
+        slot: int,
+        *,
+        home_goals: int,
+        away_goals: int,
+        first_half: bool,
+    ) -> bool:
+        """Whether a price-triggered slot's line is at its fire price now.
+
+        The line is Over goals so far + 0.5 in the current half (1H goal: the
+        first-half market). No fresh price means not yet: the strategy keeps
+        watching and fires on the cycle the price gets there.
+        """
+        need = self.fire_prices.get(int(slot))
+        if need is None:
+            return True
+        odds = self._live_goal_odds(
+            match_id, home_goals=home_goals, away_goals=away_goals, first_half=first_half
+        )
+        price = line_price(odds, goals=int(home_goals) + int(away_goals), first_half=first_half)
+        return price is not None and price >= need - 1e-9
 
     def _live_goal_odds(
         self, match_id: str, *, home_goals: int, away_goals: int, first_half: bool
@@ -769,6 +835,17 @@ class Scanner:
             first_half=first_half,
             first_half_goal_chance=self._first_half_chances.get(str(match.match_id)),
         )
+        candidates = [
+            cand
+            for cand in candidates
+            if self._price_reached(
+                match.match_id,
+                cand.strategy_slot,
+                home_goals=match.home_score,
+                away_goals=match.away_score,
+                first_half=first_half,
+            )
+        ]
         pending: list[tuple] = []
         for cand in candidates:
             team = cand.side.value if cand.side else None
@@ -1050,6 +1127,7 @@ class Scanner:
                 for row in bundle.get("rules") or []
                 if row.get("post_alerts") is False
             )
+            self.fire_prices = fire_prices_from_rules(bundle.get("rules") or [])
             rules: dict[int, CooldownRules] = {}
             for row in bundle.get("rules") or []:
                 slot = int(row["strategy_slot"])

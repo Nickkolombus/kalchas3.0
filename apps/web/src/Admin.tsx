@@ -959,13 +959,17 @@ function StrategiesPage({
                     : "Send to the BFbot tips feed (tips.csv: back Over goals so far + 0.5; first-half market in the 1st half, full time after)"}
               </label>
             </div>
-            {c.market !== "avoid_defeat" && c.send_tips !== false ? (
+            {c.market !== "avoid_defeat" && (c.send_tips !== false || c.key === "fh_goal") ? (
               <div className="adm-fields">
                 <Field
-                  label="BFbot: only if live price is at least"
+                  label={
+                    c.key === "fh_goal"
+                      ? "Fire when live 1st-half Over 0.5 reaches"
+                      : "BFbot: only if live price is at least"
+                  }
                   help={
                     c.key === "fh_goal"
-                      ? "Live 1st-half Over goals so far + 0.5 when it fired. Blank = any price. No price recorded = not sent. At 5', 0-0, breaks even at about 1.26"
+                      ? "Waits while it's 0-0 in the 1st half and fires (and tips BFbot) the moment the price gets here. Blank = fire at the start, as before. Raise '1st half: don't fire after' so it can wait. Break-even at 0-0 after 5% commission: 5' 1.26 · 10' 1.33 · 15' 1.45 · 20' 1.57 · 25' 1.76 · 30' 1.96 · 35' 2.45"
                       : "Live Over goals so far + 0.5 when it fired. Blank = any price. No price recorded = not sent"
                   }
                   changed={changed("tips_min_price")}
