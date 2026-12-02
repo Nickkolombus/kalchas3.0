@@ -90,6 +90,17 @@ def test_same_minute_rows_share_one_group():
     assert [len(group) for group in groups] == [2, 1]
 
 
+def test_comeback_gets_its_own_post_at_the_same_minute():
+    groups = _same_minute_groups(
+        [
+            {"match_id": "1", "minute": 81, "id": 1, "strategy_key": "pi1"},
+            {"match_id": "1", "minute": 81, "id": 2, "strategy_key": "comeback"},
+            {"match_id": "1", "minute": 81, "id": 3, "strategy_key": "delta_5min"},
+        ]
+    )
+    assert [[row["id"] for row in group] for group in groups] == [[1, 3], [2]]
+
+
 def test_shared_post_waits_to_cry_while_a_strategy_is_open():
     assert outcome_action(["Expired", None], ["Expired"]) == "wait"
     assert outcome_action(["Expired", "Expired"], ["Expired"]) == "miss"

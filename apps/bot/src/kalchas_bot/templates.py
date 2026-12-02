@@ -35,6 +35,7 @@ from kalchas_bot.format import (
     STRATEGY_ORDER,
     alert_blocks,
     comeback_lay,
+    double_chance_price,
     fixed_stat_parts,
     format_alert_html,
     format_joint_html,
@@ -60,6 +61,9 @@ LIVE_STRATEGIES: tuple[str, ...] = tuple(key for key in STRATEGY_ORDER if key !=
 """The strategies that fire today, in joint-post order: Δ5′, Δ10′, Form Bar, UrG, K."""
 STRATEGIES: tuple[str, ...] = (DEFAULT_STRATEGY, *LIVE_STRATEGIES)
 """Template sets: Default (every strategy without its own text) and one per strategy."""
+
+OWN_TEXT_ONLY: frozenset[str] = frozenset({"comeback"})
+"""Strategies whose messages use their own template or the built-in text, never Default's."""
 
 CHANNELS: tuple[str, ...] = ("paid", "free", "discord", "x")
 KINDS: tuple[str, ...] = ("alert", "goal", "miss")
@@ -295,10 +299,22 @@ TAGS: tuple[Tag, ...] = (
         "lay_bet",
         "Comeback's lay of the leader with its live price (paid channels add it on their own)",
         "Comeback bet",
-        "🎯 Lay Chelsea @ 2.10",
+        "🏛️ Lay Chelsea @ 2.10",
     ),
     Tag("lay_team", "Team Comeback lays (the leader)", "Comeback bet", "Chelsea"),
     Tag("lay_price", "Leader's live price when Comeback fired", "Comeback bet", "2.10"),
+    Tag(
+        "double_chance",
+        "The same result as a back bet: favourite or draw at its fair price from the lay",
+        "Comeback bet",
+        "Arsenal or draw (double chance) @ ~1.91",
+    ),
+    Tag(
+        "double_chance_price",
+        "Fair favourite-or-draw price, 1 / (1 - 1/lay price)",
+        "Comeback bet",
+        "1.91",
+    ),
     Tag("h2h_meetings", "Past meetings counted", "Head to head", "8"),
     Tag("h2h_home_wins", "Home team wins", "Head to head", "4"),
     Tag("h2h_draws", "Draws", "Head to head", "2"),
@@ -628,33 +644,76 @@ def _over_values(raw: object) -> dict[str, str]:
     }
 
 
-OVER_TAGS = ("{over_bet}", "{over_line}", "{over_price}", "{lay_bet}", "{lay_team}", "{lay_price}")
+OVER_TAGS = (
+    "{over_bet}",
+    "{over_line}",
+    "{over_price}",
+    "{lay_bet}",
+    "{lay_team}",
+    "{lay_price}",
+    "{double_chance}",
+    "{double_chance_price}",
+)
+
+COMEBACK_BET_MARK = "🏛️"
 
 
 def over_bet_line(rows: Sequence[Mapping[str, Any]]) -> str:
-    """The paid channels' Over bet line ("🎯 Over 1.5 FT @ 1.70"), or "" when none."""
+    """The paid channels' bet lines, or "" when none: "🎯 Over 1.5 FT @ 1.70", or
+    Comeback's "🏛️ Lay Crystal Palace @ 1.53" / "OR Chelsea or draw (double chance) @ ~2.88"."""
     if not rows:
         return ""
     lines = [_over_values(_merged(ordered_rows(rows)).get("over_bet"))["over_bet"]]
-    lines.append(lay_values(rows)["lay_bet"])
+    lay = lay_values(rows)
+    lines.append(lay["lay_bet"])
+    if lay["lay_bet"] and lay["double_chance"]:
+        lines.append(f"OR {lay['double_chance']}")
     return "\n".join(line for line in lines if line)
 
 
+def free_bet_line(rows: Sequence[Mapping[str, Any]]) -> str:
+    """The free channels' bet line: Comeback's double chance only (most free readers
+    don't use an exchange, so no lay). "" for every other strategy."""
+    if not rows:
+        return ""
+    double = lay_values(rows)["double_chance"]
+    return f"{COMEBACK_BET_MARK} {double}" if double else ""
+
+
 def lay_values(rows: Sequence[Mapping[str, Any]]) -> dict[str, str]:
-    """Comeback's bet: lay the leader on Match Odds ("🎯 Lay Chelsea @ 2.10")."""
+    """Comeback's bets: lay the leader on Match Odds ("🏛️ Lay Chelsea @ 2.10"), or the
+    same result backed as "favourite or draw" at its fair price from the lay."""
     for row in ordered_rows(rows):
         lay = comeback_lay(row)
         if lay is None or not lay[1]:
             continue
-        _, name, price = lay
+        leader, name, price = lay
         shown = f"{price:.2f}" if price is not None else ""
         label = f"Lay {_esc(name)}"
+        favourite = str(row.get("home_team" if leader == "away" else "away_team") or "")
+        double = double_chance_price(price)
+        double_shown = f"{double:.2f}" if double is not None else ""
+        double_bet = ""
+        if favourite and double_shown:
+            double_bet = f"{_esc(favourite)} or draw (double chance) @ ~{double_shown}"
         return {
-            "lay_bet": f"🎯 {label} @ {shown}" if shown else f"🎯 {label}",
+            "lay_bet": (
+                f"{COMEBACK_BET_MARK} {label} @ {shown}"
+                if shown
+                else f"{COMEBACK_BET_MARK} {label}"
+            ),
             "lay_team": _esc(name),
             "lay_price": shown,
+            "double_chance": double_bet,
+            "double_chance_price": double_shown,
         }
-    return {"lay_bet": "", "lay_team": "", "lay_price": ""}
+    return {
+        "lay_bet": "",
+        "lay_team": "",
+        "lay_price": "",
+        "double_chance": "",
+        "double_chance_price": "",
+    }
 
 
 def _uses_over_tag(body: str | None) -> bool:
@@ -814,10 +873,15 @@ Fallback = tuple[str, str, str, str]
 def pick(
     templates: Templates | None, strategy: str, channel: str, kind: str
 ) -> tuple[str, str] | None:
-    """The template a message uses: the strategy's own, else Default's. (owner, body)."""
+    """The template a message uses: the strategy's own, else Default's. (owner, body).
+
+    Strategies in ``OWN_TEXT_ONLY`` never borrow Default's: those are written for
+    goal alerts ("⚽ Chelsea scores!"), not for a lay settled on the result.
+    """
     if not templates:
         return None
-    for owner in (strategy, DEFAULT_STRATEGY):
+    owners = (strategy,) if strategy in OWN_TEXT_ONLY else (strategy, DEFAULT_STRATEGY)
+    for owner in owners:
         body = templates.get((owner, channel, kind))
         if body is not None:
             return owner, body
@@ -877,10 +941,16 @@ def alert_texts(
     The lead strategy (Δ5′ > Δ10′ > Form Bar > UrG > K) picks the template;
     ``strategy`` overrides that, for admin's preview.
     """
-    builtin = (caption, fallback)
-    plain = ChannelText(caption, fallback, builtin)
     match_id = rows[0].get("match_id") if rows else None
-    # Paid channels (Telegram and Discord) carry the Over bet; free, X and the site do not.
+    # Free channels, X and the site carry no Over bet; Comeback's free post
+    # carries its double chance (``free_bet_line``).
+    free_line = free_bet_line(rows)
+    builtin = (
+        _with_line(caption, free_line, CAPTION_LIMIT),
+        _with_line(fallback, free_line, TEXT_LIMIT),
+    )
+    plain = ChannelText(*builtin, builtin)
+    # Paid channels (Telegram and Discord) carry the Over bet (Comeback: the lay).
     line = over_bet_line(rows)
     paid_builtin = (
         _with_line(caption, line, CAPTION_LIMIT),
@@ -889,7 +959,11 @@ def alert_texts(
     paid_plain = ChannelText(*paid_builtin, paid_builtin)
     if not rows or not _has_kind(templates, "alert"):
         return AlertTexts(
-            paid_plain, plain, paid_plain.caption, caption, alert_tweet_text(caption, match_id)
+            paid_plain,
+            plain,
+            paid_plain.caption,
+            plain.caption,
+            alert_tweet_text(plain.caption, match_id),
         )
     lead = strategy or lead_key(rows)
     caption_values = alert_values(rows, with_score=False)
@@ -971,7 +1045,7 @@ def goal_texts(
     builtins = [format_outcome_html(row) for row in rows]
     builtin = "\n\n".join(builtins)
     if not _has_kind(templates, "goal"):
-        return GoalTexts(builtin, builtin, builtin, builtin, f"✅ {builtin}", builtin)
+        return GoalTexts(builtin, builtin, builtin, builtin, _ticked(builtin), builtin)
     fallbacks: list[Fallback] = []
     values = [goal_values(row) for row in rows]
     keys = [strategy or str(row.get("strategy_key") or "") for row in rows]
@@ -983,11 +1057,11 @@ def goal_texts(
     discord_free = resolved.channel("discord", free, DISCORD_LIMIT, _discord_length)
     x_parts = resolved.parts("x", X_SOFT_LIMIT, _x_weight)
     if all(part is None for part in x_parts):
-        x = f"✅ {_join(free)}"
+        x = _ticked(_join(free))
     else:
         x = _join(
             [
-                part if part is not None else f"✅ {base}"
+                part if part is not None else _ticked(base)
                 for part, base in zip(x_parts, free, strict=True)
             ]
         )
@@ -1032,6 +1106,11 @@ def miss_tweet(
 
 def _join(parts: Sequence[str]) -> str:
     return "\n\n".join(parts)
+
+
+def _ticked(text: str) -> str:
+    """X's "✅ " in front of a landed reply, unless the text already starts with one."""
+    return text if text.startswith("✅") else f"✅ {text}"
 
 
 @dataclass

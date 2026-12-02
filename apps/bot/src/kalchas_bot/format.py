@@ -78,6 +78,8 @@ def format_alert_html(
     home = _esc(row.get("home_team"))
     away = _esc(row.get("away_team"))
     key = str(row.get("strategy_key") or "")
+    if key == "comeback":
+        return format_comeback_html(row, with_score=with_score, compact=compact)
     short = _esc(short_label_for(key))
     name = _esc(ALERT_NAMES.get(key) or short)
     league = _esc(payload.get("league") or "")
@@ -98,6 +100,118 @@ def format_alert_html(
         lines.append("")
         lines.extend(stats)
     return "\n".join(lines)
+
+
+COMEBACK_STATS: tuple[tuple[str, str, bool], ...] = (
+    ("sot", "Shots on target", False),
+    ("da", "Dangerous attacks", False),
+    ("possession", "Possession", True),
+    ("pi1", "PI1", False),
+)
+"""Comeback's stat lines, whole match so far (PI1 is its last-10-minute reading)."""
+
+
+def format_comeback_html(
+    row: Mapping[str, Any],
+    *,
+    with_score: bool = False,
+    compact: bool = False,
+) -> str:
+    """Comeback's own post: the trailing favourite's story, then its numbers.
+
+    ↺ Chelsea vs Crystal Palace · 81′ / league / "Chelsea are a goal down and
+    look ready to turn the game around:" / shots on target, dangerous attacks,
+    possession and PI1 with the favourite's side in bold. The bet lines are
+    added per channel (``templates.over_bet_line`` / ``free_bet_line``).
+    """
+    payload = _payload(row.get("payload"))
+    home = _esc(row.get("home_team"))
+    away = _esc(row.get("away_team"))
+    league = _esc(payload.get("league") or "")
+    side = _trigger_side(row, payload)
+    team = _trigger_name(side, home, away)
+    versus = _versus_line(
+        side,
+        home,
+        away,
+        _minute(row.get("minute")),
+        with_score=with_score,
+        score=row.get("score"),
+    )
+    lines = [f"↺ {versus}"]
+    if league:
+        lines.append(f"<i>{league}</i>")
+    if compact:
+        short = _esc(short_label_for("comeback"))
+        lines.append(_comeback_title(short, None, trigger=team))
+        return "\n".join(lines)
+    subject = f"<b>{team}</b>" if team else "The favourite"
+    lines.extend(
+        [
+            "",
+            f"{subject} {_deficit_text(row.get('score') or payload.get('score'), side)}",
+            "and look ready to turn the game around:",
+        ]
+    )
+    stats = [
+        line
+        for stat, label, percent in COMEBACK_STATS
+        if (line := _side_pair_line(payload.get(stat), label, side, percent=percent))
+    ]
+    if stats:
+        lines.append("")
+        lines.extend(stats)
+    return "\n".join(lines)
+
+
+def _deficit_text(score: object, side: str) -> str:
+    """ "are a goal down" / "are 2 goals down" / "are behind"."""
+    parts = _score(score).split("-")
+    try:
+        home, away = int(parts[0]), int(parts[1])
+    except (IndexError, ValueError):
+        return "are behind"
+    if side not in ("home", "away"):
+        return "are behind"
+    down = (away - home) if side == "home" else (home - away)
+    if down == 1:
+        return "are a goal down"
+    if down > 1:
+        return f"are {down} goals down"
+    return "are behind"
+
+
+def _side_pair_line(raw: object, label: str, side: str, *, percent: bool) -> str:
+    """ "Shots on target  <b>6</b> - 2": the given side's number in bold."""
+    if not isinstance(raw, Mapping):
+        return ""
+    try:
+        home = round(float(raw.get("home") or 0))
+        away = round(float(raw.get("away") or 0))
+    except (TypeError, ValueError):
+        return ""
+    if home == 0 and away == 0:
+        return ""
+    unit = "%" if percent else ""
+    home_s, away_s = f"{home}{unit}", f"{away}{unit}"
+    if side == "home":
+        pair = f"<b>{home_s}</b> - {away_s}"
+    elif side == "away":
+        pair = f"{home_s} - <b>{away_s}</b>"
+    else:
+        pair = _bold_bigger(home, away, percent=percent)
+    return f"{label}  {pair}"
+
+
+def double_chance_price(leader_live: float | None) -> float | None:
+    """The fair "favourite or draw" price from the leader's live price.
+
+    Laying the leader at L wins on the same results as backing the other two,
+    whose fair price is 1 / (1 - 1/L). Bookmakers offer a little less.
+    """
+    if leader_live is None or leader_live <= 1.0:
+        return None
+    return 1.0 / (1.0 - 1.0 / leader_live)
 
 
 def strategy_rank(key: str) -> int:
@@ -169,6 +283,11 @@ def format_joint_html(
 
 def format_outcome_html(row: Mapping[str, Any]) -> str:
     """Reply under the original fire: GOAL (or Comeback's result), or the miss line."""
+    detail = _payload(row.get("detail"))
+    if str(row.get("state") or "") == "Confirmed" and _is_comeback(
+        str(row.get("strategy_key") or ""), detail
+    ):
+        return _comeback_landed_html(row, detail)
     if str(row.get("state") or "") == "Confirmed":
         blocks = goal_blocks(row)
         return f"{blocks['lede']}\n\n⚽ {blocks['goal_line']}"
@@ -185,6 +304,28 @@ def _comeback_result(row: Mapping[str, Any], detail: Mapping[str, Any], *, lande
     return f"{team} avoided defeat" if landed else f"{team} lost"
 
 
+def _comeback_landed_html(row: Mapping[str, Any], detail: Mapping[str, Any]) -> str:
+    """ "✅ Comeback landed · Chelsea 2-1 Crystal Palace" / "0-1 at 81′ → 2-1 at full
+    time. Chelsea avoided defeat, so the bet won." Both channels: the paid lay and
+    the free double chance win on the same results."""
+    home = row.get("home_team") or detail.get("home_team") or ""
+    away = row.get("away_team") or detail.get("away_team") or ""
+    fire = _score(detail.get("fire_score") or row.get("score"))
+    settle = _score(detail.get("settle_score"))
+    fire_at = _plain_minute(
+        row.get("minute") if row.get("minute") is not None else detail.get("fire_minute")
+    )
+    head = "✅ <b>Comeback landed</b>"
+    home_away = settle.split("-")
+    if len(home_away) == 2 and home and away:
+        head = f"{head} · {_esc(home)} {_esc(home_away[0])}-{_esc(home_away[1])} {_esc(away)}"
+    story = _esc(_comeback_result(row, detail, landed=True))
+    if fire and settle:
+        at = f" at {fire_at}" if fire_at else ""
+        return f"{head}\n{_esc(fire)}{at} → {_esc(settle)} at full time. {story}, so the bet won."
+    return f"{head}\n{story}, so the bet won."
+
+
 def miss_blocks(row: Mapping[str, Any]) -> dict[str, str]:
     """Pieces of a miss reply (X only): ``miss_line`` and ``miss_strategy``."""
     detail = _payload(row.get("detail"))
@@ -196,11 +337,16 @@ def miss_blocks(row: Mapping[str, Any]) -> dict[str, str]:
     side = str(row.get("team") or detail.get("team") or "").lower()
     trigger = _trigger_name(side if side in ("home", "away") else "", home, away)
     if _is_comeback(key, detail):
-        head = _esc(_comeback_result(row, detail, landed=False))
+        # "Crystal Palace held on · 0-1" / "↺ Comeback for Chelsea"
+        leader = away if side == "home" else home if side == "away" else ""
+        head = f"{leader} held on" if leader else _esc(_comeback_result(row, detail, landed=False))
         settle = _score(detail.get("settle_score"))
         if settle:
-            head = f"{head} {_esc(settle)}"
-        return {"miss_line": head, "miss_strategy": f"<b>{short} Comeback</b>"}
+            head = f"{head} · {_esc(settle)}"
+        strategy = f"<b>{short} Comeback</b>"
+        if trigger:
+            strategy = f"{strategy} for <b>{trigger}</b>"
+        return {"miss_line": head, "miss_strategy": strategy}
     if key == "fh_goal":
         return {"miss_line": "No goal before half-time", "miss_strategy": f"<b>{short} goal</b>"}
     window = _success_window(row, detail)
@@ -402,13 +548,17 @@ def _percent(raw: object) -> str:
 
 
 def _comeback_title(short: str, raw: object, *, trigger: str) -> str:
-    """ "↺ Comeback: <favourite>, the favourite, is a goal down · 64% to avoid defeat"."""
+    """ "↺ Comeback: <favourite>, the favourite, are a goal down".
+
+    No model chance: next to the lay it reads as "the bet is overpriced" whenever
+    the model sits below the market (28% vs the lay's 35% on Chelsea, 2 Dec).
+    ``raw`` is kept for the call shape.
+    """
+    del raw
     head = f"<b>{short} Comeback</b>"
-    pct = _percent(raw)
     if not trigger:
-        return f"{head}: {pct} to avoid defeat" if pct else head
-    line = f"{head}: <b>{trigger}</b>, the favourite, is a goal down"
-    return f"{line} · {pct} to avoid defeat" if pct else line
+        return head
+    return f"{head}: <b>{trigger}</b>, the favourite, are a goal down"
 
 
 def _first_half_title(short: str, raw: object) -> str:

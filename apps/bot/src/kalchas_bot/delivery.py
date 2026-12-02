@@ -106,15 +106,26 @@ async def deliver_loop(
         await asyncio.sleep(poll_sec)
 
 
+SOLO_STRATEGIES: frozenset[str] = frozenset({"comeback"})
+"""Strategies that always get their own post: never joined to a same-minute post,
+and no other strategy joins theirs. Comeback's bet is a lay settled on the
+result, so it would read wrong under an Over alert's stats and bet."""
+
+
+def _is_solo(row: Mapping[str, Any]) -> bool:
+    return str(row.get("strategy_key") or "") in SOLO_STRATEGIES
+
+
 def _same_minute_groups(rows: Sequence[Mapping[str, Any]]) -> list[list[Mapping[str, Any]]]:
-    grouped: dict[tuple[str, int], list[Mapping[str, Any]]] = {}
-    order: list[tuple[str, int]] = []
+    grouped: dict[tuple[str, int, str], list[Mapping[str, Any]]] = {}
+    order: list[tuple[str, int, str]] = []
     for row in rows:
         try:
             minute = int(row.get("minute") or 0)
         except (TypeError, ValueError):
             minute = 0
-        key = (str(row.get("match_id") or ""), minute)
+        solo = f"solo:{row.get('id')}" if _is_solo(row) else ""
+        key = (str(row.get("match_id") or ""), minute, solo)
         if key not in grouped:
             order.append(key)
             grouped[key] = []
@@ -187,11 +198,17 @@ async def _deliver_group_texts(
     )
 
     first = group[0]
-    async with pool.acquire() as conn:
-        siblings = await sent_same_minute(
-            conn, str(first.get("match_id") or ""), int(first.get("minute") or 0)
-        )
-    posted = [cast(Mapping[str, Any], row) for row in siblings]
+    posted: list[Mapping[str, Any]] = []
+    if not _is_solo(first):
+        async with pool.acquire() as conn:
+            siblings = await sent_same_minute(
+                conn, str(first.get("match_id") or ""), int(first.get("minute") or 0)
+            )
+        posted = [
+            cast(Mapping[str, Any], row)
+            for row in siblings
+            if not _is_solo(cast(Mapping[str, Any], row))
+        ]
     combined = [*posted, *group]
     joint = len(combined) > 1
     anchor = combined[0]
