@@ -23,6 +23,7 @@ import {
   FirstHalfTag,
   PickBox,
   PickTag,
+  liveCards,
   SpyglassIcon,
   WatchlistButton,
   isLook,
@@ -1082,7 +1083,7 @@ function TeamStack({
             </span>
           ) : null}
           {run?.side === "home" ? <UnderdogMark run={run} /> : null}
-          <PickTag matchId={match.match_id} score={match.score} minute={match.minute} side="home" />
+          <PickTag matchId={match.match_id} score={match.score} minute={match.minute} side="home" cards={liveCards(match)} />
           <ComebackTag
             mark={match.comeback}
             side="home"
@@ -1111,7 +1112,7 @@ function TeamStack({
             </span>
           ) : null}
           {run?.side === "away" ? <UnderdogMark run={run} /> : null}
-          <PickTag matchId={match.match_id} score={match.score} minute={match.minute} side="away" />
+          <PickTag matchId={match.match_id} score={match.score} minute={match.minute} side="away" cards={liveCards(match)} />
           <ComebackTag
             mark={match.comeback}
             side="away"
@@ -2435,7 +2436,7 @@ function MobileCard({
             <b>{stat("red_cards", "home")}–{stat("red_cards", "away")}</b>
           </span>
         </div>
-        <PickBox matchId={match.match_id} score={match.score} minute={match.minute} />
+        <PickBox matchId={match.match_id} score={match.score} minute={match.minute} cards={liveCards(match)} />
         <button type="button" className="m-card-open" onClick={onOpenFull}>
           Open the full match ›
         </button>

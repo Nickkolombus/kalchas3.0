@@ -163,9 +163,66 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-/** One line on where the lead pattern stands right now, from the live score.
- * Empty when the score alone can't say (late goals, cards). */
-export function liveNote(key: string, score: string, home: string, away: string, minute: number): string {
+/** Cards shown so far in the 90 minutes, both sides together. */
+export type LiveCards = { total: number; red: number; finished: boolean };
+
+type CardSource = {
+  status_short?: string | null;
+  stat_lines?: Record<string, { home?: unknown; away?: unknown } | undefined>;
+  card_events?: { detail?: string | null }[];
+};
+
+/** Statuses where the board's card count is the 90-minute count the pick
+ * settles on. Extra time and penalties add cards the pick doesn't count. */
+const REGULAR_TIME = new Set(["1H", "HT", "2H", "FT"]);
+
+function sideSum(line: { home?: unknown; away?: unknown } | undefined): number | null {
+  if (!line) return null;
+  const h = Number(line.home);
+  const a = Number(line.away);
+  if (!Number.isFinite(h) && !Number.isFinite(a)) return null;
+  return (Number.isFinite(h) ? h : 0) + (Number.isFinite(a) ? a : 0);
+}
+
+/** The live card count for the card patterns, from the feed's yellow and red
+ * counts, or the card events when the counts are missing. `null` when the
+ * board has no card data or the match is past the 90 minutes. */
+export function liveCards(match: CardSource): LiveCards | null {
+  const st = (match.status_short || "").toUpperCase();
+  if (!REGULAR_TIME.has(st)) return null;
+  const events = match.card_events || [];
+  const yellow = sideSum(match.stat_lines?.yellow_cards);
+  const redLine = sideSum(match.stat_lines?.red_cards);
+  const redEvents = events.filter((e) => /red|second/i.test(e.detail || "")).length;
+  const red = redLine ?? redEvents;
+  if (yellow == null && redLine == null) {
+    if (!events.length) return null;
+    return { total: events.length, red, finished: st === "FT" };
+  }
+  return { total: (yellow ?? 0) + red, red, finished: st === "FT" };
+}
+
+/** One line on where the lead pattern stands right now, from the live score
+ * (and the card count for the card patterns). Empty when the board can't say. */
+export function liveNote(
+  key: string,
+  score: string,
+  home: string,
+  away: string,
+  minute: number,
+  cards?: LiveCards | null,
+): string {
+  if (key === "cards_over_4_5") {
+    if (!cards) return "";
+    if (cards.total >= 5) return `${plural(cards.total, "card")} shown: landed.`;
+    if (cards.finished) return `${plural(cards.total, "card")} shown: missed.`;
+    return `${plural(cards.total, "card")} so far, ${5 - cards.total} more needed.`;
+  }
+  if (key === "red_card") {
+    if (!cards) return "";
+    if (cards.red > 0) return "A red card was shown: landed.";
+    return cards.finished ? "No red card: missed." : "No red card yet.";
+  }
   const m = /^(\d+)\s*[-–]\s*(\d+)/.exec(score || "");
   if (!m) return "";
   const hs = Number(m[1]);
@@ -204,7 +261,17 @@ export function liveNote(key: string, score: string, home: string, away: string,
 
 /** Already decided while the match is still on: goals can't be taken back,
  * so "3 goals in" has landed an over 2.5 for good. `null` while it's open. */
-export function liveVerdict(key: string, score: string): Outcome | null {
+export function liveVerdict(key: string, score: string, cards?: LiveCards | null): Outcome | null {
+  if (key === "cards_over_4_5") {
+    if (!cards) return null;
+    if (cards.total >= 5) return "landed";
+    return cards.finished ? "missed" : null;
+  }
+  if (key === "red_card") {
+    if (!cards) return null;
+    if (cards.red > 0) return "landed";
+    return cards.finished ? "missed" : null;
+  }
   const m = /^(\d+)\s*[-–]\s*(\d+)/.exec(score || "");
   if (!m) return null;
   const hs = Number(m[1]);
@@ -261,17 +328,21 @@ export function PickTag({
   score,
   minute,
   side,
+  cards,
 }: {
   matchId: string;
   score: string;
   minute: number;
   side: "home" | "away";
+  cards?: LiveCards | null;
 }) {
   const { today } = useContext(PicksContext);
   const pick = usePick(matchId);
   if (!pick || pickSide(pick) !== side) return null;
-  const decided = pick.outcome ?? liveVerdict(pick.lead_key, score);
-  const note = pick.outcome ? pick.outcome_note : liveNote(pick.lead_key, score, pick.home.name, pick.away.name, minute);
+  const decided = pick.outcome ?? liveVerdict(pick.lead_key, score, cards);
+  const note = pick.outcome
+    ? pick.outcome_note
+    : liveNote(pick.lead_key, score, pick.home.name, pick.away.name, minute, cards);
   const stop = (event: MouseEvent) => event.stopPropagation();
   return (
     <span className="pick-mark" data-hover-stop onClick={stop} onMouseDown={stop}>
@@ -395,11 +466,23 @@ export function FirstHalfTag({
 /* --------------------------------------------------------- overlay box */
 
 /** At the top of the match overlay: what Kalchas expected and how it stands. */
-export function PickBox({ matchId, score, minute }: { matchId: string; score: string; minute: number }) {
+export function PickBox({
+  matchId,
+  score,
+  minute,
+  cards,
+}: {
+  matchId: string;
+  score: string;
+  minute: number;
+  cards?: LiveCards | null;
+}) {
   const { today } = useContext(PicksContext);
   const pick = usePick(matchId);
   if (!pick) return null;
-  const note = pick.outcome ? pick.outcome_note : liveNote(pick.lead_key, score, pick.home.name, pick.away.name, minute);
+  const note = pick.outcome
+    ? pick.outcome_note
+    : liveNote(pick.lead_key, score, pick.home.name, pick.away.name, minute, cards);
   return (
     <section className={`pick-box${isLook(pick) ? " is-look" : ""}`} aria-label="Watchlist pick">
       <p className="pick-box-k">

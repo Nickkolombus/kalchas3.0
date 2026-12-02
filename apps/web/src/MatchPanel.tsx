@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ResearchBody, type Live, type MatchResearch } from "./Watchlist";
-import { PickBox } from "./WatchlistPicks";
+import { PickBox, liveCards } from "./WatchlistPicks";
 import { logVisitEvent } from "./visit";
 import {
   HoverLedger,
@@ -1589,7 +1589,16 @@ export function MatchOverlay({
             </div>
           ) : null}
         </header>
-        <PickBox matchId={match.match_id} score={panel.score || match.score} minute={panel.minute ?? match.minute} />
+        <PickBox
+          matchId={match.match_id}
+          score={panel.score || match.score}
+          minute={panel.minute ?? match.minute}
+          cards={liveCards({
+            status_short: panel.status_short || match.status_short,
+            stat_lines: panel.stat_lines,
+            card_events: match.card_events,
+          })}
+        />
         <nav className="mp-tabs" aria-label="Match sections">
           {TABS.map((item) => (
             <button
