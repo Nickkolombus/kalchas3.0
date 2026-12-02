@@ -19,6 +19,34 @@ def test_second_half_uses_full_game_market() -> None:
     assert selection == "Over 2.5 Goals"
 
 
+def test_first_half_stoppage_stays_first_half_by_status() -> None:
+    assert market_for("1-0", 47, status="1H") == ("FIRST_HALF_GOALS_15", "Over 1.5 Goals")
+    assert market_for("1-0", 45, status="HT")[0] == "OVER_UNDER_15"
+    assert market_for("1-0", 47)[0] == "OVER_UNDER_15"
+
+
+def test_first_half_goal_always_sends_the_half_time_market() -> None:
+    rows = rows_from_alerts(
+        [
+            {
+                "match_id": "m9",
+                "home_team": "Boca Juniors",
+                "away_team": "Platense",
+                "score": "0-0",
+                "minute": 52,
+                "status_short": "2H",
+                "strategy_key": "fh_goal",
+                "created_at": "2026-12-03T00:00:00Z",
+            }
+        ]
+    )
+    assert (rows[0]["market_type"], rows[0]["selection_name"], rows[0]["bet_type"]) == (
+        "FIRST_HALF_GOALS_05",
+        "Over 0.5 Goals",
+        "BACK",
+    )
+
+
 def test_one_row_per_match_collects_strategies() -> None:
     rows = rows_from_alerts(
         [

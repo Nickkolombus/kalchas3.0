@@ -64,13 +64,40 @@ def _goals_from_score(score: Any) -> tuple[int, int]:
     return home, away
 
 
-def market_for(score: Any, minute: int) -> tuple[str, str]:
-    """Over current total + 0.5. First-half clock uses FIRST_HALF_GOALS_xx."""
+FIRST_HALF_STRATEGIES = frozenset({"fh_goal"})
+"""Strategies whose bet is always the first-half Over, whatever the clock reads."""
+
+_FIRST_HALF_STATUS = frozenset({"1H"})
+_LATER_STATUS = frozenset({"HT", "2H", "ET", "BT", "P", "PEN", "FT", "AET"})
+
+
+def _is_first_half(minute: int, status: str | None) -> bool:
+    """1st half by the match status when the alert has one: the feed numbers
+    first-half stoppage 46', 47'..., which the clock alone reads as the 2nd half.
+    At half-time the first-half market is already settled, so HT counts as later."""
+    st = str(status or "").upper()
+    if st in _FIRST_HALF_STATUS:
+        return True
+    if st in _LATER_STATUS:
+        return False
+    return int(minute) <= 45
+
+
+def market_for(
+    score: Any,
+    minute: int,
+    *,
+    status: str | None = None,
+    first_half: bool | None = None,
+) -> tuple[str, str]:
+    """Over current total + 0.5: FIRST_HALF_GOALS_xx in the 1st half, else
+    OVER_UNDER_xx. ``first_half`` forces the half (1H goal is always 1st half)."""
     home, away = _goals_from_score(score)
     line = home + away + 0.5
     market_value = f"{int(line * 10):02d}"
     selection = f"Over {line:.1f} Goals".replace(".0", "")
-    if int(minute) <= 45:
+    half_one = _is_first_half(minute, status) if first_half is None else first_half
+    if half_one:
         return f"FIRST_HALF_GOALS_{market_value}", selection
     return f"OVER_UNDER_{market_value}", selection
 
@@ -128,7 +155,12 @@ def rows_from_alerts(
                 selection = bf_home if lay_side == "home" else bf_away
                 bet_type = LAY
             else:
-                market, selection = market_for(score, minute)
+                market, selection = market_for(
+                    score,
+                    minute,
+                    status=alert.get("status_short"),
+                    first_half=True if strategy in FIRST_HALF_STRATEGIES else None,
+                )
                 bet_type = BET_TYPE
             grouped[key] = {
                 "match_id": match_id,

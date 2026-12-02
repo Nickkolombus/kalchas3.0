@@ -34,7 +34,8 @@ UPSERT_WINDOW = text(
 LIST_OPEN_IN_WINDOW = text(
     """
     SELECT a.match_id, a.strategy_key, a.team, a.minute, a.score,
-           a.home_team, a.away_team, a.created_at
+           a.home_team, a.away_team, a.created_at,
+           a.payload->>'status_short' AS status_short
     FROM alerts a
     LEFT JOIN alert_outcomes o ON o.alert_id = a.id
     LEFT JOIN strategy_rules r ON r.strategy_slot = a.strategy_slot

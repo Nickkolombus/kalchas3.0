@@ -950,7 +950,9 @@ function StrategiesPage({
                 />
                 {c.market === "avoid_defeat"
                   ? "Send to the BFbot tips feed (tips.csv: lay the leading team, Match Odds)"
-                  : "Send to the BFbot tips feed (tips.csv: back Over goals so far + 0.5)"}
+                  : c.key === "fh_goal"
+                    ? "Send to the BFbot tips feed (tips.csv: back first-half Over goals so far + 0.5, half-time market)"
+                    : "Send to the BFbot tips feed (tips.csv: back Over goals so far + 0.5; first-half market in the 1st half, full time after)"}
               </label>
             </div>
           </section>
