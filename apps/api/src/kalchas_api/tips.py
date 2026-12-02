@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import logging
 import os
 import re
@@ -102,6 +103,62 @@ def market_for(
     return f"OVER_UNDER_{market_value}", selection
 
 
+def _json_map(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, str) and raw.strip():
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _price(raw: Any) -> float | None:
+    try:
+        price = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return price if price > 1.0 else None
+
+
+def tip_price(alert: dict[str, Any], *, first_half: bool) -> float | None:
+    """The live price of the line a BACK tip backs (Over goals so far + 0.5, in the
+    tip's half), as recorded on the alert when it fired; None when it wasn't.
+
+    ``live_goal_odds`` (h1 / ft, keyed by line) first, then the Over bet's own
+    record of the same period and line.
+    """
+    home, away = _goals_from_score(alert.get("score"))
+    line = home + away + 0.5
+    period = "h1" if first_half else "ft"
+    book = _json_map(alert.get("live_goal_odds")).get(period)
+    if isinstance(book, dict):
+        entry = book.get(f"{line:.1f}")
+        if isinstance(entry, dict) and (found := _price(entry.get("over"))) is not None:
+            return found
+    bets = _json_map(alert.get("over_bet")).get("bets")
+    if isinstance(bets, dict):
+        for bet in bets.values():
+            if not isinstance(bet, dict) or bet.get("period") != period:
+                continue
+            try:
+                same_line = abs(float(bet.get("line")) - line) < 1e-6
+            except (TypeError, ValueError):
+                continue
+            if same_line and (found := _price(bet.get("price"))) is not None:
+                return found
+    return None
+
+
+def below_min_price(alert: dict[str, Any], *, first_half: bool) -> bool:
+    """True when the strategy has a minimum tip price and this alert's price is
+    under it, or wasn't recorded (no price, no tip)."""
+    minimum = _price(alert.get("tips_min_price"))
+    if minimum is None:
+        return False
+    price = tip_price(alert, first_half=first_half)
+    return price is None or price < minimum - 1e-9
+
+
 def event_name_for(home: str, away: str) -> str:
     return f"{home} v {away}"
 
@@ -139,6 +196,13 @@ def rows_from_alerts(
         lay_side = _lay_side(alert) if strategy in LAY_STRATEGIES else None
         if strategy in LAY_STRATEGIES and lay_side is None:
             continue
+        first_half = (
+            True
+            if strategy in FIRST_HALF_STRATEGIES
+            else _is_first_half(int(alert.get("minute") or 0), alert.get("status_short"))
+        )
+        if not lay_side and below_min_price(alert, first_half=first_half):
+            continue
         key = f"{match_id}:lay:{lay_side}" if lay_side else match_id
         if key not in grouped:
             minute = int(alert.get("minute") or 0)
@@ -155,12 +219,7 @@ def rows_from_alerts(
                 selection = bf_home if lay_side == "home" else bf_away
                 bet_type = LAY
             else:
-                market, selection = market_for(
-                    score,
-                    minute,
-                    status=alert.get("status_short"),
-                    first_half=True if strategy in FIRST_HALF_STRATEGIES else None,
-                )
+                market, selection = market_for(score, minute, first_half=first_half)
                 bet_type = BET_TYPE
             grouped[key] = {
                 "match_id": match_id,

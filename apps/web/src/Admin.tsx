@@ -42,6 +42,8 @@ type StrategyConfig = {
   once_per_half: boolean;
   post_alerts: boolean;
   send_tips: boolean;
+  /** Lowest live price a BACK tip goes to tips.csv at; null = any price. */
+  tips_min_price: number | null;
   market: "goal" | "avoid_defeat";
   enabled: boolean;
   success_window_minutes: number;
@@ -119,6 +121,7 @@ const SETTING_FIELDS = [
   "once_per_half",
   "post_alerts",
   "send_tips",
+  "tips_min_price",
   "market",
   "enabled",
   "success_window_minutes",
@@ -351,6 +354,7 @@ export function AdminApp() {
             once_per_half: row.once_per_half,
             post_alerts: row.post_alerts,
             send_tips: row.send_tips,
+            tips_min_price: row.tips_min_price ?? 0,
             enabled: row.enabled,
           })),
         }),
@@ -955,6 +959,29 @@ function StrategiesPage({
                     : "Send to the BFbot tips feed (tips.csv: back Over goals so far + 0.5; first-half market in the 1st half, full time after)"}
               </label>
             </div>
+            {c.market !== "avoid_defeat" && c.send_tips !== false ? (
+              <div className="adm-fields">
+                <Field
+                  label="BFbot: only if live price is at least"
+                  help={
+                    c.key === "fh_goal"
+                      ? "Live 1st-half Over goals so far + 0.5 when it fired. Blank = any price. No price recorded = not sent. At 5', 0-0, breaks even at about 1.26"
+                      : "Live Over goals so far + 0.5 when it fired. Blank = any price. No price recorded = not sent"
+                  }
+                  changed={changed("tips_min_price")}
+                >
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    step={0.01}
+                    placeholder="Any"
+                    value={c.tips_min_price ?? ""}
+                    onChange={(e) => onPatch(c.slot, { tips_min_price: numberOrNull(e.target.value) })}
+                  />
+                </Field>
+              </div>
+            ) : null}
           </section>
 
           <section className="adm-sec">

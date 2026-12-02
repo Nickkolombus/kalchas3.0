@@ -91,7 +91,12 @@ def list_config_history(
 
 # Settings added after fingerprints existed. At their defaults they change
 # nothing, so they stay out of the hash and existing configs keep their version.
-_NEW_RULE_DEFAULTS: dict[str, Any] = {"market": "goal", "post_alerts": True, "send_tips": True}
+_NEW_RULE_DEFAULTS: dict[str, Any] = {
+    "market": "goal",
+    "post_alerts": True,
+    "send_tips": True,
+    "tips_min_price": None,
+}
 _NEW_CONDITION_DEFAULTS: dict[str, Any] = {"offset": 0.0, "applies_to": "any"}
 
 
@@ -187,7 +192,7 @@ LIST_RULES = text(
            expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
            cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
            max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts,
-           send_tips
+           send_tips, tips_min_price
     FROM strategy_rules
     ORDER BY strategy_slot
     """
@@ -199,7 +204,7 @@ GET_RULE_FOR_UPDATE = text(
            expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
            cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
            max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts,
-           send_tips
+           send_tips, tips_min_price
     FROM strategy_rules
     WHERE strategy_slot = :slot
     FOR UPDATE
@@ -223,13 +228,14 @@ UPDATE_RULE = text(
         market = :market,
         post_alerts = :post_alerts,
         send_tips = :send_tips,
+        tips_min_price = :tips_min_price,
         updated_at = NOW()
     WHERE strategy_slot = :slot
     RETURNING strategy_slot, strategy_name, success_window_minutes,
               expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
               cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
               max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts,
-              send_tips
+              send_tips, tips_min_price
     """
 )
 
@@ -349,6 +355,16 @@ def _market(raw: Any) -> str:
     return value if value in MARKETS else MARKET_GOAL
 
 
+def tips_min_price(value: Any) -> float | None:
+    """The lowest live price a BACK tip may go out at, or None for any price.
+    Blank, 0 and anything at or below 1.00 mean no limit."""
+    try:
+        price = float(value)
+    except (TypeError, ValueError):
+        return None
+    return round(price, 2) if price > 1.0 else None
+
+
 def update_admin_rule(dsn: str, slot: int, fields: dict[str, Any]) -> dict[str, Any] | None:
     payload = {
         "slot": int(slot),
@@ -374,6 +390,7 @@ def update_admin_rule(dsn: str, slot: int, fields: dict[str, Any]) -> dict[str, 
         "market": _market(fields.get("market")),
         "post_alerts": bool(fields.get("post_alerts", True)),
         "send_tips": bool(fields.get("send_tips", True)),
+        "tips_min_price": tips_min_price(fields.get("tips_min_price")),
     }
     eng = sync_engine(dsn)
     with eng.begin() as conn:

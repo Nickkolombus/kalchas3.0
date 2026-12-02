@@ -202,3 +202,51 @@ def test_comeback_without_a_side_is_left_out() -> None:
         ]
     )
     assert rows == []
+
+
+def _fh_alert(**extra: object) -> dict[str, object]:
+    return {
+        "match_id": "m10",
+        "home_team": "Rangers",
+        "away_team": "Dundee Utd",
+        "score": "0-0",
+        "minute": 5,
+        "status_short": "1H",
+        "strategy_key": "fh_goal",
+        "created_at": "2026-12-03T00:00:00Z",
+        **extra,
+    }
+
+
+def test_min_price_holds_back_a_cheap_first_half_tip() -> None:
+    odds = {"h1": {"0.5": {"over": 1.166}}, "ft": {"0.5": {"over": 1.02}}}
+    assert rows_from_alerts([_fh_alert(live_goal_odds=odds, tips_min_price=1.26)]) == []
+    kept = rows_from_alerts([_fh_alert(live_goal_odds=odds, tips_min_price=1.15)])
+    assert kept[0]["market_type"] == "FIRST_HALF_GOALS_05"
+
+
+def test_min_price_reads_the_over_bet_when_live_odds_lack_the_line() -> None:
+    over_bet = {"bets": {"ht_o05": {"period": "h1", "line": 0.5, "price": 1.3}}}
+    alert = _fh_alert(live_goal_odds={"h1": {"1.5": {"over": 1.5}}}, over_bet=over_bet)
+    assert len(rows_from_alerts([{**alert, "tips_min_price": 1.26}])) == 1
+    assert rows_from_alerts([{**alert, "tips_min_price": 1.31}]) == []
+
+
+def test_min_price_without_a_recorded_price_sends_nothing() -> None:
+    assert rows_from_alerts([_fh_alert(tips_min_price=1.26)]) == []
+    assert len(rows_from_alerts([_fh_alert(tips_min_price=None)])) == 1
+
+
+def test_min_price_does_not_touch_the_comeback_lay() -> None:
+    lay = {
+        "match_id": "m11",
+        "home_team": "Chelsea",
+        "away_team": "Crystal Palace",
+        "score": "0-1",
+        "minute": 81,
+        "team": "home",
+        "strategy_key": "comeback",
+        "tips_min_price": 5.0,
+        "created_at": "2026-12-03T00:00:00Z",
+    }
+    assert rows_from_alerts([lay])[0]["bet_type"] == "LAY"
