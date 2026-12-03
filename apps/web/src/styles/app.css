@@ -1020,6 +1020,38 @@ body {
   color: var(--text);
 }
 
+/* Keyboard handle for sorting: looks like the plain header text. */
+.th-btn {
+  appearance: none;
+  display: inline-flex;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: inherit;
+}
+
+.th-btn:focus-visible {
+  outline: 1px solid rgba(61, 214, 198, 0.6);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.board tbody tr:focus-visible {
+  outline: 1px solid rgba(61, 214, 198, 0.6);
+  outline-offset: -1px;
+}
+
+.signal:focus-visible {
+  outline: 1px solid rgba(61, 214, 198, 0.6);
+  outline-offset: -1px;
+}
+
 .board th.sorted {
   color: var(--accent);
 }

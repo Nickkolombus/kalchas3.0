@@ -30,7 +30,7 @@ import {
   usePick,
 } from "./WatchlistPicks";
 import { logVisitEvent, visitorId } from "./visit";
-import { MatchOverlay } from "./MatchPanel";
+import { MatchOverlay, type OverlayMatch } from "./MatchPanel";
 import { ComebackTag, type ComebackMark } from "./ComebackTag";
 import { SiteFooter } from "./ContactForm";
 import { GoalAlertToggle } from "./GoalAlertToggle";
@@ -706,17 +706,22 @@ function SortTh({
   hoverTone?: string;
 }) {
   const active = activeKey === sortKey;
+  // The button has no handler of its own: Enter and Space fire a click that
+  // bubbles to the <th>, which keeps the whole cell clickable by mouse.
   const inner = (
-    <span className="th-inner">
-      <span className="th-label">{label}</span>
-      <span className="th-dir" aria-hidden>
-        {active ? (dir === "asc" ? "↑" : "↓") : ""}
+    <button type="button" className="th-btn">
+      <span className="th-inner">
+        <span className="th-label">{label}</span>
+        <span className="th-dir" aria-hidden>
+          {active ? (dir === "asc" ? "↑" : "↓") : ""}
+        </span>
       </span>
-    </span>
+    </button>
   );
   return (
     <th
       className={`sortable ${className || ""}${active ? " sorted" : ""}`}
+      aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : undefined}
       onClick={() => onSort(sortKey)}
     >
       {hintBody ? (
@@ -1889,7 +1894,16 @@ function SignalRow({
   return (
     <article
       className={`signal signal--${tone}`}
+      role="button"
+      tabIndex={0}
       onClick={() => onOpen(primary.match_id)}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen(primary.match_id);
+        }
+      }}
     >
       <div className="signal-main">
         <div className="signal-headline">
@@ -3002,7 +3016,43 @@ export function App() {
     goalFlashes,
   ]);
 
-  const selected = display.find((m) => m.match_id === selectedId) ?? null;
+  // The open match: a live one from the feed (even when the board's filters
+  // hide it), or, for a signal card whose match has finished and left the
+  // feed, a starting point built from that signal. The panel then loads the
+  // full match from /api/match/{id}/panel, which keeps finished matches.
+  // The stand-in is keyed on plain values, not the polled arrays: the panel
+  // refetches whenever its match object changes, and a new object on every
+  // poll would cancel that fetch before it lands.
+  const liveSelected = selectedId
+    ? (matches.find((m) => m.match_id === selectedId) ?? null)
+    : null;
+  const alertSelected =
+    selectedId && !liveSelected
+      ? (recentAlerts.find((a) => a.match_id === selectedId) ?? null)
+      : null;
+  const stubId = alertSelected?.match_id ?? null;
+  const stubHome = alertSelected?.home_team || "Home";
+  const stubAway = alertSelected?.away_team || "Away";
+  const stubMinute = alertSelected
+    ? (alertSelected.current_minute ?? alertSelected.minute)
+    : 0;
+  const stubScore = alertSelected?.current_score || alertSelected?.score || "";
+  const stubStatus = alertSelected?.current_status ?? null;
+  const stubSelected = useMemo<OverlayMatch | null>(
+    () =>
+      stubId
+        ? {
+            match_id: stubId,
+            home_team: stubHome,
+            away_team: stubAway,
+            minute: stubMinute,
+            score: stubScore,
+            status_short: stubStatus,
+          }
+        : null,
+    [stubId, stubHome, stubAway, stubMinute, stubScore, stubStatus],
+  );
+  const selected: OverlayMatch | null = liveSelected ?? stubSelected;
   const pinnedCount = display.filter((m) => favorites.has(m.match_id)).length;
   const displayedAlerts = groupRecentAlerts(recentAlerts);
   const oddsByMatch = useMemo(() => {
@@ -3141,12 +3191,12 @@ export function App() {
                 checked={sweetSpotOnly}
                 onChange={(e) => setSweetSpotOnly(e.target.checked)}
               />
-              Sweet spot t
+              Sweet spot
             </label>
             <BoardSearch
               value={search}
               onChange={setSearch}
-              locked={selectedId != null}
+              locked={selected != null}
             />
           </div>
         </div>
@@ -3334,11 +3384,22 @@ export function App() {
                   ]
                     .filter(Boolean)
                     .join(" ")}
+                  tabIndex={0}
                   onClick={() =>
                     setSelectedId((id) =>
                       id === m.match_id ? null : m.match_id,
                     )
                   }
+                  onKeyDown={(e) => {
+                    // Keys on the star or a pick mark inside the row stay theirs.
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setSelectedId((id) =>
+                        id === m.match_id ? null : m.match_id,
+                      );
+                    }
+                  }}
                 >
                   <td className="col-fav">
                     <button

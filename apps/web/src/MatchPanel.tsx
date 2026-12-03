@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ResearchBody, type Live, type MatchResearch } from "./Watchlist";
 import { PickBox, liveCards } from "./WatchlistPicks";
 import { logVisitEvent } from "./visit";
@@ -1392,6 +1392,18 @@ export function MatchOverlay({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [research, setResearch] = useState<MatchResearch | null>(null);
   const [researchDone, setResearchDone] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  // Take focus into the panel on open and hand it back to whatever opened it
+  // (a board row, a signal card) on close, so keyboard users are not left
+  // tabbing through the page behind the overlay.
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    return () => {
+      if (opener && opener.isConnected) opener.focus();
+    };
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1537,7 +1549,7 @@ export function MatchOverlay({
         <header className="mp-head">
           <div className="mp-crumb">
             <span>{league}</span>
-            <button type="button" className="mp-close" onClick={onClose}>
+            <button type="button" className="mp-close" ref={closeRef} onClick={onClose}>
               Close
             </button>
           </div>
