@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from kalchas_bot import templates as tpl
 from kalchas_bot.format import lead_key, ordered_rows
 from kalchas_core.weights import short_label_for
@@ -234,6 +234,32 @@ def preview_template(body: PreviewIn, request: Request) -> dict[str, Any]:
     result = tpl.preview(body.strategy, body.channel, body.kind, body.body, rows, active)
     result["example"] = example
     return result
+
+
+@router.get("/banner")
+def preview_banner(request: Request, ids: str = "") -> Response:
+    """JPEG of the banner the bot would send with these alerts (or the example).
+
+    Same renderer as the bot, so admin sees the real card: crests, flag,
+    score, clock and a "!" badge on every side the alerts back.
+    """
+    require_admin(request)
+    from kalchas_bot.banner import render_joint_photo
+
+    wanted = [int(part) for part in ids.split(",") if part.strip().isdigit()][:10]
+    dsn = _dsn()
+    rows: list[dict[str, Any]] = []
+    if dsn and wanted:
+        from kalchas_db.alert_templates import alerts_by_ids
+
+        found = {int(row["id"]): row for row in alerts_by_ids(dsn, wanted) if row.get("id")}
+        rows = [found[i] for i in wanted if i in found]
+    photo = render_joint_photo(rows or _example_rows("alert"))
+    if photo is None:
+        raise HTTPException(status_code=500, detail="banner could not be drawn")
+    return Response(
+        content=photo.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"}
+    )
 
 
 @router.put("/{strategy}/{channel}/{kind}", response_model=None)

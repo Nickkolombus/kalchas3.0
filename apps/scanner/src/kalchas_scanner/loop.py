@@ -1015,6 +1015,7 @@ class Scanner:
                 payload["h2h"] = h2h
             payload["home_logo"] = https_asset_url(match.home_team_logo) or None
             payload["away_logo"] = https_asset_url(match.away_team_logo) or None
+            payload["country_logo"] = https_asset_url(match.country_logo) or None
             payload["status_short"] = match.status_short
             config_version = self.config_versions.get(cand.strategy_slot)
             if config_version:

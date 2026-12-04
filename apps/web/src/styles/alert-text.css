@@ -178,12 +178,11 @@
 }
 
 .at-photo {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16 / 5;
+  display: block;
+  width: 100%;
+  aspect-ratio: 800 / 405;
+  object-fit: cover;
   background: #0f1923;
-  color: #6d7f8f;
-  font-size: 0.75rem;
 }
 
 .at-quote {

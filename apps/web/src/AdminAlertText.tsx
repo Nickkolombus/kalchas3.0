@@ -300,6 +300,8 @@ export function AdminAlertText({ api }: { api: Api }) {
   const sampleKey = `${strategy}/${activeKind}`;
   const chosen = sampleIds[sampleKey] ?? (own[0] ?? others[0])?.ids.join("-") ?? "example";
   const sample = samples.find((s) => s.ids.join("-") === chosen) ?? null;
+  // The real card from the bot's renderer, for the alert being previewed.
+  const bannerSrc = `/api/admin/alert-templates/banner?ids=${(sample?.ids ?? []).join(",")}`;
 
   useEffect(() => {
     setSaveProblems([]);
@@ -726,7 +728,7 @@ export function AdminAlertText({ api }: { api: Api }) {
               <section>
                 <div className="rc-cap">Telegram</div>
                 <div className="at-bubble at-tg">
-                  {activeKind === "alert" ? <div className="at-photo">Banner image</div> : <div className="at-quote">Reply to the alert</div>}
+                  {activeKind === "alert" ? <img className="at-photo" src={bannerSrc} alt="Banner as the bot would send it" /> : <div className="at-quote">Reply to the alert</div>}
                   <div className="at-text">
                     <TelegramText html={preview.telegram} />
                   </div>
@@ -750,7 +752,7 @@ export function AdminAlertText({ api }: { api: Api }) {
                   <span className={`at-count${preview.x_weight > 280 ? " is-over" : ""}`}> · {preview.x_weight} / 280</span>
                 </div>
                 <div className="at-bubble at-x">
-                  {activeKind === "alert" ? <div className="at-photo">Banner image</div> : <div className="at-quote">Reply to the alert tweet</div>}
+                  {activeKind === "alert" ? <img className="at-photo" src={bannerSrc} alt="Banner as the bot would send it" /> : <div className="at-quote">Reply to the alert tweet</div>}
                   <div className="at-text">{preview.x}</div>
                 </div>
                 {preview.x_dropped.length ? (

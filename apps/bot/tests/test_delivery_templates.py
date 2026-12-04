@@ -58,7 +58,7 @@ async def test_each_place_gets_its_own_template(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr("kalchas_db.alerts.sent_same_minute", AsyncMock(return_value=[]))
     for name in ("mark_sent", "mark_discord_sent", "mark_free_sent", "mark_discord_free_sent"):
         monkeypatch.setattr(f"kalchas_db.alerts.{name}", AsyncMock())
-    monkeypatch.setattr("kalchas_bot.delivery.render_alert_photo", lambda _row: None)
+    monkeypatch.setattr("kalchas_bot.delivery.render_alert_photo", lambda _row, **_kw: None)
     monkeypatch.setattr("kalchas_bot.delivery.free_day", lambda _now: True)
 
     telegram: list[tuple[str, str]] = []
@@ -183,3 +183,14 @@ async def test_goal_reply_uses_the_free_template_on_free_only(
     }
     assert texts["free"] == "Goal for Arsenal at 12′"
     assert "GOAL at 12′" in texts["paid"]
+
+
+def test_backed_side_matches_the_caption():
+    from kalchas_bot.banner import backed_side as _backed_side
+
+    assert _backed_side({"team": "home"}) == "home"
+    assert _backed_side({"team": "AWAY"}) == "away"
+    assert _backed_side({"team": None, "payload": {"team": "away"}}) == "away"
+    assert _backed_side({"team": None}) == ""
+    assert _backed_side({"team": "match"}) == ""
+    assert _backed_side({"team": None, "payload": '{"team": "home"}'}) == "home"

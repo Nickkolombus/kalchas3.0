@@ -13,7 +13,7 @@ from typing import Any, cast
 from telegram import Bot, ReactionTypeEmoji
 from telegram.error import BadRequest, TelegramError
 
-from kalchas_bot.banner import render_alert_photo
+from kalchas_bot.banner import backed_side, render_alert_photo
 from kalchas_bot.discord_channel import (
     edit_discord_message,
     react_discord_message,
@@ -714,7 +714,8 @@ async def _alert_payload(
     mapping: Mapping[str, Any],
     rows: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[bytes | None, str, str]:
-    photo = await asyncio.to_thread(render_alert_photo, mapping)
+    sides = [backed_side(row) for row in rows] if rows is not None else None
+    photo = await asyncio.to_thread(render_alert_photo, mapping, sides=sides)
     if rows is not None and len(rows) > 1:
         caption = format_joint_html(rows)
         fallback = format_joint_html(rows, with_score=True)

@@ -207,3 +207,36 @@ def test_samples_keep_newest_first() -> None:
     rows = [_alert(5, 80), _alert(4, 70), _alert(3, 70, "rule_of_three")]
     samples = alert_samples(rows)
     assert [s["ids"] for s in samples] == [[5], [4, 3]]
+
+
+def test_banner_preview_is_the_bots_jpeg(
+    client: TestClient, store: FakeStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from io import BytesIO
+
+    from kalchas_bot import banner
+    from PIL import Image
+
+    monkeypatch.setattr(banner, "_fetch", lambda url: None)  # no network in tests
+    res = client.get("/api/admin/alert-templates/banner?ids=2,1")
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "image/jpeg"
+    assert res.headers["cache-control"] == "no-store"
+    assert Image.open(BytesIO(res.content)).size == (banner.WIDTH, banner.HEIGHT)
+
+
+def test_banner_preview_falls_back_to_the_example(
+    client: TestClient, store: FakeStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from kalchas_bot import banner
+
+    monkeypatch.setattr(banner, "_fetch", lambda url: None)
+    for query in ("", "?ids=999", "?ids=abc,,"):
+        res = client.get(f"/api/admin/alert-templates/banner{query}")
+        assert res.status_code == 200, query
+        assert res.content[:2] == b"\xff\xd8"
+
+
+def test_banner_preview_needs_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ADMIN_PASSWORD", "pw")
+    assert TestClient(app).get("/api/admin/alert-templates/banner").status_code == 401
