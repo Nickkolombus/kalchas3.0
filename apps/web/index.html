@@ -14,6 +14,23 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Kalchas" />
     <meta name="theme-color" content="#071018" />
+    <script>
+      // Day or night before the first paint: the visitor's saved choice, else
+      // their device's setting. Admin stays night. See src/ThemeToggle.tsx.
+      (function () {
+        try {
+          if (location.pathname.replace(/\/+$/, "") === "/admin") return;
+          var t = localStorage.getItem("kalchas-theme");
+          if (t !== "day" && t !== "night") {
+            t = window.matchMedia("(prefers-color-scheme: light)").matches ? "day" : "night";
+          }
+          document.documentElement.dataset.theme = t;
+          if (t === "day") {
+            document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f7f5ef");
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Kalchas" />
     <meta property="og:url" content="https://kalchas.live/" />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { ThemeToggle } from "./ThemeToggle";
 import { BrandIdentity } from "./BrandHero";
 import { liveNote, liveVerdict } from "./WatchlistPicks";
 import { logVisitEvent, pingVisit, visitorId, type VisitEvent } from "./visit";
@@ -2629,6 +2630,7 @@ export function WatchlistApp() {
 
   return (
     <div className="wl-shell">
+      <ThemeToggle className="theme-corner" />
       <header className="hero wl-hero">
         <div className="hero-left">
           <BrandIdentity heading={false} />

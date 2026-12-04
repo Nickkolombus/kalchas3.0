@@ -1,0 +1,106 @@
+/* Day mode: the banner's paper palette. Base colours here; every fixed
+   colour's day value is in theme-colours.css. Loaded last so it wins. */
+
+:root[data-theme="day"] {
+  color-scheme: light;
+  --bg: #f7f5ef;
+  --surface: #fcfbf8;
+  --border: rgba(19, 22, 27, 0.12);
+  --text: #13161b;
+  --text-2: #4a4e55;
+  --muted: #7a756b;
+  --accent: #0e7c72;
+  --look: #a17317;
+  --warm-white: #fdfaf3;
+  --button-edge: rgba(19, 22, 27, 0.16);
+}
+
+:root[data-theme="day"] body {
+  /* A faint teal wash at the top instead of night's glow. */
+  background:
+    radial-gradient(900px 480px at 12% -8%, rgba(14, 124, 114, 0.06), transparent 55%),
+    var(--bg);
+  --pin-rgb: 150, 120, 62;
+}
+
+/* Telegram and Watchlist picks: warm white cards with a thin grey edge. */
+:root[data-theme="day"] .hero-telegram,
+:root[data-theme="day"] .wl-entry,
+:root[data-theme="day"] .m-join {
+  background: var(--warm-white);
+  border: 1px solid var(--button-edge);
+  color: var(--text);
+}
+
+:root[data-theme="day"] .hero-telegram span {
+  color: var(--muted);
+}
+
+:root[data-theme="day"] .hero-telegram:hover,
+:root[data-theme="day"] .wl-entry:hover {
+  filter: none;
+  background: #fffdf8;
+  border-color: rgba(19, 22, 27, 0.26);
+}
+
+/* Telegram's mark at the end of the button's second line (day only). */
+.hero-telegram .tg-icon {
+  display: none;
+}
+
+:root[data-theme="day"] .hero-joins .hero-telegram span.tg-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  align-self: stretch;
+}
+
+:root[data-theme="day"] .hero-telegram .tg-icon {
+  display: block;
+  flex: none;
+}
+
+/* The day/night switch. */
+.theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.theme-toggle:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Desktop and watchlist: the page's top-right corner, above the masthead. */
+.shell,
+.wl-shell {
+  position: relative;
+}
+
+.theme-corner {
+  position: absolute;
+  top: 0.2rem;
+  right: 1rem;
+  z-index: 5;
+}
+
+/* Mobile top bar: before "Join alerts". */
+.m-top .theme-toggle {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}

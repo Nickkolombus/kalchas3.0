@@ -34,6 +34,7 @@ import { MatchOverlay, type OverlayMatch } from "./MatchPanel";
 import { ComebackTag, type ComebackMark } from "./ComebackTag";
 import { SiteFooter } from "./ContactForm";
 import { GoalAlertToggle } from "./GoalAlertToggle";
+import { TelegramIcon, ThemeToggle } from "./ThemeToggle";
 import { useGoalAlerts } from "./goalAlerts";
 import kalchasMark from "./assets/kalchas-mark.png";
 import { BrandIdentity } from "./BrandHero";
@@ -2624,6 +2625,7 @@ function MobileBoard({
         {presence && presence.count > 0 ? (
           <span className="m-here">{presence.count} here</span>
         ) : null}
+        <ThemeToggle />
         <a
           className="m-join"
           href={TELEGRAM_FREE_JOIN_URL}
@@ -3126,6 +3128,7 @@ export function App() {
   return (
     <XgMarginContext.Provider value={xgMargin}>
       <div className="shell">
+      <ThemeToggle className="theme-corner" />
       <header className="hero">
         <div className="hero-left">
           <BrandIdentity>
@@ -3138,7 +3141,10 @@ export function App() {
                 onClick={() => logJoinClick(visitor)}
               >
                 Get the signals on Telegram
-                <span>Free, every signal Mon–Thu</span>
+                <span className="tg-line">
+                  Free, every signal Mon–Thu
+                  <TelegramIcon />
+                </span>
               </a>
               <span className="hero-sep" aria-hidden />
               <WatchlistButton />

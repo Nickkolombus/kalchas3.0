@@ -20,7 +20,7 @@
   padding: 0;
   cursor: pointer;
   text-decoration: underline;
-  text-decoration-color: rgba(232, 220, 196, 0.3);
+  text-decoration-color: var(--line-e8dcc4-3);
   text-underline-offset: 3px;
 }
 
@@ -40,7 +40,7 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 24px 64px var(--shadow-000000-45);
   padding: 1.15rem 1.25rem 1.3rem;
   font-family: var(--font-body);
 }
@@ -86,7 +86,7 @@
   font-size: 0.9rem;
   color: var(--text);
   background: var(--bg);
-  border: 1px solid rgba(232, 220, 196, 0.16);
+  border: 1px solid var(--line-e8dcc4-16);
   border-radius: 6px;
   padding: 0.6rem 0.7rem;
   width: 100%;
@@ -103,7 +103,7 @@
 .contact-field textarea:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(61, 214, 198, 0.18);
+  box-shadow: 0 0 0 3px var(--shadow-3dd6c6-18);
 }
 
 .contact-field input:disabled,
@@ -130,9 +130,9 @@
   margin: 0;
   padding: 0.55rem 0.7rem;
   border-radius: 6px;
-  border: 1px solid rgba(248, 113, 113, 0.35);
-  background: rgba(248, 113, 113, 0.08);
-  color: #fca5a5;
+  border: 1px solid var(--line-f87171-35);
+  background: var(--bg-f87171-08);
+  color: var(--text-fca5a5);
   font-size: 0.82rem;
 }
 
@@ -148,7 +148,7 @@
   font: inherit;
   font-size: 0.86rem;
   font-weight: 600;
-  color: #071018;
+  color: var(--text-071018);
   background: var(--text);
   border: 0;
   border-radius: 6px;
