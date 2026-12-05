@@ -10,6 +10,7 @@ period is compared with the period of the same length right before it.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -697,12 +698,160 @@ def daily_visitors(items: Sequence[Mapping[str, Any]], window: Window) -> list[d
     return out
 
 
+POST_REACH = timedelta(minutes=30)
+"""How long after a post an arrival still counts as "after the post"."""
+
+# Channel names as `kalchas_db.visits.POST_CHANNELS` writes them. Paid ones
+# reach people who already subscribe, so they're kept off the timeline by
+# default; the public ones are where new visitors can come from.
+PUBLIC_CHANNELS = frozenset({"Telegram free", "Discord free", "X"})
+PRIVATE_CHANNELS = frozenset({"Telegram paid", "Discord paid"})
+POST_KIND_ROWS = {"recap": "Weekly recap", "parlay": "Parlay slip"}
+CHANNEL_ORDER = (
+    "Telegram free",
+    "Discord free",
+    "X",
+    "Weekly recap",
+    "Parlay slip",
+    "Telegram paid",
+    "Discord paid",
+)
+
+
+def timeline_bucket_minutes(days: int) -> int:
+    """Bar width for the visitor timeline: about 24-60 bars whatever the period."""
+    if days <= 1:
+        return 30
+    if days <= 3:
+        return 60
+    if days <= 7:
+        return 180
+    return 360
+
+
+def visitor_timeline(
+    items: Sequence[Mapping[str, Any]],
+    posts: Sequence[Mapping[str, Any]],
+    window: Window,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Arrivals over the period in short bars, with every post marked on them.
+
+    A bar counts unique visitors whose visit *started* in it, split by whether
+    that visit was their first, so a post shows up as the bar of people it
+    brought in. Bars stop at the one holding `now`. Each post carries the
+    visitors who arrived in the `POST_REACH` after it and in the same span
+    before it, which is the plain answer to "did that post bring anyone in?".
+
+    `posts` are ``{"at", "kind", "label", "channels"}``; `items` are visits
+    (humans only, the caller's job).
+    """
+    size = timedelta(minutes=timeline_bucket_minutes(window.days))
+    # Bars follow the local clock, so a clock change makes one bar an hour
+    # longer or shorter instead of shifting every bar after it.
+    # A local time the spring change skips can map past the next edge, so
+    # edges that don't move forward are dropped.
+    local0 = window.start.replace(tzinfo=None)
+    edges: list[datetime] = []
+    step = 0
+    while True:
+        edge = (local0 + size * step).replace(tzinfo=window.tz).astimezone(UTC)
+        step += 1
+        if edges and edge <= edges[-1]:
+            continue
+        edges.append(edge)
+        if edge >= window.end or (now is not None and edge > now and len(edges) > 1):
+            break
+    start, stop = edges[0], edges[-1]
+    count = len(edges) - 1
+    seen: list[dict[str, bool]] = [{} for _ in range(count)]
+    arrivals: list[tuple[datetime, str]] = []
+
+    def bar(at: datetime) -> int:
+        return bisect_right(edges, at) - 1
+
+    for item in items:
+        at = parse_time(item.get("first_seen"))
+        if at is None or not start <= at < stop:
+            continue
+        key = visitor_key(item)
+        arrivals.append((at, key))
+        bucket = seen[bar(at)]
+        bucket[key] = bucket.get(key, False) or not item.get("returning")
+
+    arrivals.sort()
+    times = [at for at, _ in arrivals]
+
+    def who(lo: datetime, hi: datetime) -> int:
+        return len({key for _, key in arrivals[bisect_left(times, lo) : bisect_left(times, hi)]})
+
+    marked = []
+    channels: dict[str, dict[str, int]] = {}
+    for post in sorted(posts, key=lambda p: parse_time(p.get("at")) or start):
+        at = parse_time(post.get("at"))
+        if at is None or not start <= at < stop:
+            continue
+        kind = post.get("kind") or "alert"
+        names = list(post.get("channels") or [])
+        after, before = who(at, at + POST_REACH), who(at - POST_REACH, at)
+        marked.append(
+            {
+                "at": at.isoformat(),
+                "bucket": bar(at),
+                "kind": kind,
+                "label": post.get("label") or "",
+                "channels": names,
+                "public": kind != "alert" or any(c in PUBLIC_CHANNELS for c in names),
+                "after": after,
+                "before": before,
+            }
+        )
+        # Recaps and parlays go out everywhere at once; they get a row of their own.
+        for name in names if kind == "alert" else [POST_KIND_ROWS.get(kind, kind)]:
+            row = channels.setdefault(name, {"posts": 0, "after": 0, "before": 0})
+            row["posts"] += 1
+            row["after"] += after
+            row["before"] += before
+    order = [*CHANNEL_ORDER, *sorted(set(channels) - set(CHANNEL_ORDER))]
+    by_channel = [
+        {
+            "channel": name,
+            "public": name not in PRIVATE_CHANNELS,
+            "posts": channels[name]["posts"],
+            "avg_after": channels[name]["after"] / channels[name]["posts"],
+            "avg_before": channels[name]["before"] / channels[name]["posts"],
+        }
+        for name in order
+        if name in channels
+    ]
+    buckets = []
+    for i, bucket in enumerate(seen):
+        new = sum(1 for is_new in bucket.values() if is_new)
+        buckets.append(
+            {
+                "start": edges[i].isoformat(),
+                "new": new,
+                "returning": len(bucket) - new,
+            }
+        )
+    return {
+        "bucket_minutes": int(size.total_seconds() // 60),
+        "reach_minutes": int(POST_REACH.total_seconds() // 60),
+        "buckets": buckets,
+        "posts": marked,
+        "by_channel": by_channel,
+    }
+
+
 def visitors_insights(
     items: Sequence[Mapping[str, Any]],
     *,
     window: Window,
     retained_since: datetime,
     live_now: int | None = None,
+    posts: Sequence[Mapping[str, Any]] = (),
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Everything the Visitors page draws, likely humans only.
 
@@ -729,6 +878,7 @@ def visitors_insights(
         "previous": visit_stats(prev_items) if prev_items is not None else None,
         "daily": daily_visitors(within(chart), chart),
         "hourly": hourly(cur, zone),
+        "timeline": visitor_timeline(cur, posts, window, now=now),
         "heatmap": week_heatmap(cur, zone),
         "durations": duration_histogram(cur),
         "sources": sources(cur, prev_items),

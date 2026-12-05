@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TimelineCard, type TimePick, type VisitorTimeline } from "./AdminTimeline";
 import { countryFlag } from "./App";
 import {
   BarList,
@@ -96,6 +97,7 @@ type VisitorsInsights = {
   previous: VisitStats | null;
   daily: { date: string; new: number; returning: number }[];
   hourly: { hour: number; new: number; returning: number }[];
+  timeline?: VisitorTimeline;
   heatmap: number[][];
   durations: { label: string; visits: number }[];
   sources: {
@@ -170,6 +172,17 @@ export function AdminVisitors({ api, range, zone }: { api: Api; range: Range; zo
   const [by, setBy] = useState<"day" | "hour">("day");
   const [bots, setBots] = useState(false);
   const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<TimePick | null>(null);
+  const [rawOpen, setRawOpen] = useState(false);
+  const rawRef = useRef<HTMLDetailsElement>(null);
+
+  const pick = (next: TimePick) => {
+    const same = picked?.from === next.from && picked?.to === next.to;
+    setPicked(same ? null : next);
+    if (same) return;
+    setRawOpen(true);
+    requestAnimationFrame(() => rawRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
 
   const load = useCallback(async () => {
     if (!rangeValid(range)) return;
@@ -187,6 +200,9 @@ export function AdminVisitors({ api, range, zone }: { api: Api; range: Range; zo
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A picked stretch belongs to the period it was picked in.
+  useEffect(() => setPicked(null), [range, zone]);
 
   if (!rangeValid(range)) return <p className="kit-empty">Pick a From date on or before the To date.</p>;
   if (!body) return <p className="kit-empty">{error || "Loading visitors…"}</p>;
@@ -211,6 +227,7 @@ export function AdminVisitors({ api, range, zone }: { api: Api; range: Range; zo
   const log = body.log.filter(
     (v) =>
       (bots || v.likely_human) &&
+      (!picked || (Date.parse(v.first_seen) >= picked.from && Date.parse(v.first_seen) < picked.to)) &&
       (!needle ||
         [v.country, v.ip, v.browser, v.os, v.device, v.referrer, v.landing_path]
           .concat(v.matches.map((m) => `${m.home_team} ${m.away_team}`))
@@ -270,6 +287,8 @@ export function AdminVisitors({ api, range, zone }: { api: Api; range: Range; zo
           },
         ]}
       />
+
+      {body.timeline ? <TimelineCard data={body.timeline} zone={zone} picked={picked} onPick={pick} /> : null}
 
       <Card
         title="Traffic"
@@ -634,7 +653,12 @@ export function AdminVisitors({ api, range, zone }: { api: Api; range: Range; zo
         </ul>
       </div>
 
-      <details className="kit-card vis-raw">
+      <details
+        ref={rawRef}
+        className="kit-card vis-raw"
+        open={rawOpen}
+        onToggle={(event) => setRawOpen(event.currentTarget.open)}
+      >
         <summary className="kit-card-head">
           <h2>Raw visit log</h2>
           <span className="kit-sub">
@@ -642,6 +666,17 @@ export function AdminVisitors({ api, range, zone }: { api: Api; range: Range; zo
           </span>
         </summary>
         <div className="kit-card-body">
+          {picked ? (
+            <div className="vis-tl-picked">
+              <span>
+                Visits that started {picked.label}
+                {body.log.length >= 400 ? " (only the latest 400 visits are loaded)" : ""}
+              </span>
+              <button type="button" className="kit-btn" onClick={() => setPicked(null)}>
+                Show all
+              </button>
+            </div>
+          ) : null}
           <div className="kit-tools vis-raw-tools">
             <input
               className="kit-search"

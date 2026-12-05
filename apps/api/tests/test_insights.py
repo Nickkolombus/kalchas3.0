@@ -330,6 +330,73 @@ def test_visitors_insights_hides_bots_and_drops_unretained_previous() -> None:
     assert late["previous_window"] is None
 
 
+def test_visitor_timeline_buckets_arrivals_and_measures_each_post() -> None:
+    from kalchas_api.insights import visitor_timeline
+
+    day = date(2026, 10, 31)
+    window = Window(day, day, ATHENS)
+    at = lambda h, m=0: datetime(2026, 10, 31, h, m, tzinfo=ATHENS)  # noqa: E731
+    items = [
+        {**visit(day, "a", hour=20), "first_seen": at(20, 5).isoformat()},
+        {**visit(day, "b", hour=20, returning=True), "first_seen": at(20, 20).isoformat()},
+        # Same visitor twice in one bar counts once.
+        {**visit(day, "b", hour=20, returning=True), "first_seen": at(20, 25).isoformat()},
+        {**visit(day, "c", hour=19), "first_seen": at(19, 50).isoformat()},
+    ]
+    posts = [
+        {
+            "at": at(20),
+            "kind": "alert",
+            "label": "PAOK v Aris · K",
+            "channels": ["X", "Telegram paid"],
+        },
+        {"at": at(20, 40), "kind": "alert", "label": "Ajax v PSV", "channels": ["Telegram paid"]},
+        {"at": at(21), "kind": "recap", "label": "Weekly recap", "channels": []},
+        {"at": at(23, 59), "kind": "recap", "label": "Weekly recap"},  # after `now`
+        {"at": at(23, 59) + timedelta(hours=1), "kind": "recap"},  # next day
+    ]
+    out = visitor_timeline(items, posts, window, now=at(21, 10))
+    assert out["bucket_minutes"] == 30
+    # Midnight to the bar holding 21:10 is 43 half-hour bars.
+    assert len(out["buckets"]) == 43
+    bar = out["buckets"][40]  # 20:00-20:30
+    assert (bar["new"], bar["returning"]) == (1, 1)
+    assert out["buckets"][39]["new"] == 1
+    # Posts past the last bar are left out.
+    assert [p["label"] for p in out["posts"]] == ["PAOK v Aris · K", "Ajax v PSV", "Weekly recap"]
+    first, paid_only, recap = out["posts"]
+    assert (first["bucket"], first["after"], first["before"]) == (40, 2, 1)
+    # A paid-only alert is private; one that also went to X, and any recap, is public.
+    assert (first["public"], paid_only["public"], recap["public"]) == (True, False, True)
+    # In the 30 min before 20:40 only b arrived (twice): one visitor.
+    assert (paid_only["after"], paid_only["before"]) == (0, 1)
+    rows = {r["channel"]: r for r in out["by_channel"]}
+    assert [r["channel"] for r in out["by_channel"]] == ["X", "Weekly recap", "Telegram paid"]
+    assert (rows["X"]["posts"], rows["X"]["avg_after"], rows["X"]["avg_before"]) == (1, 2, 1)
+    assert rows["Telegram paid"]["posts"] == 2
+    assert (rows["Telegram paid"]["avg_after"], rows["Telegram paid"]["avg_before"]) == (1, 1)
+    assert rows["Telegram paid"]["public"] is False
+
+
+def test_timeline_bars_widen_with_the_period() -> None:
+    from kalchas_api.insights import timeline_bucket_minutes
+
+    assert [timeline_bucket_minutes(d) for d in (1, 3, 7, 30)] == [30, 60, 180, 360]
+    week = Window(TODAY - timedelta(days=6), TODAY, ATHENS)
+    from kalchas_api.insights import visitor_timeline
+
+    # The week holds the October clock change: still 56 bars, each starting
+    # on a local 3-hour mark.
+    bars = visitor_timeline([], [], week)["buckets"]
+    assert len(bars) == 56
+    hours = {datetime.fromisoformat(b["start"]).astimezone(ATHENS).hour for b in bars}
+    assert hours == {0, 3, 6, 9, 12, 15, 18, 21}
+    # The spring change day is 23 hours long: 46 half-hour bars, in order.
+    spring = visitor_timeline([], [], Window(date(2026, 3, 29), date(2026, 3, 29), ATHENS))
+    starts = [b["start"] for b in spring["buckets"]]
+    assert len(starts) == 46 and starts == sorted(starts)
+
+
 def test_strategy_drift_flags_a_slump() -> None:
     rows = [alert(TODAY - timedelta(days=d), "Expired") for d in range(10)]
     rows += [alert(TODAY - timedelta(days=d), "Confirmed") for d in range(3)]
@@ -397,6 +464,13 @@ def test_visitors_and_overview_routes(monkeypatch) -> None:
     )
     monkeypatch.setattr(admin, "_load_insight_alerts", lambda start, end: [alert(today, "Expired")])
     monkeypatch.setattr(admin, "_live_now", lambda: 3)
+    monkeypatch.setattr(
+        admin,
+        "_load_posts",
+        lambda start, end: [
+            {"at": start, "kind": "recap", "label": "Weekly recap", "channels": []}
+        ],
+    )
     monkeypatch.setattr(insights, "tips_health", lambda settings, now: {"level": "ok"})
     client = _login(monkeypatch)
     res = client.get("/api/admin/insights/visitors", params={"days": 1, "tz": "Europe/Athens"})
@@ -404,6 +478,8 @@ def test_visitors_and_overview_routes(monkeypatch) -> None:
     body = res.json()
     assert body["summary"]["telegram_visitors"] == 1
     assert body["live_now"] == 3
+    assert body["timeline"]["bucket_minutes"] == 30
+    assert body["timeline"]["posts"][0]["label"] == "Weekly recap"
     assert len(body["log"]) == 1
     over = client.get("/api/admin/insights/overview", params={"tz": "Europe/Athens"})
     assert over.status_code == 200

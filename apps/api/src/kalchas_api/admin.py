@@ -959,6 +959,35 @@ def _load_insight_visits(start: datetime, end: datetime) -> list[dict[str, Any]]
     ]
 
 
+def _load_posts(start: datetime, end: datetime) -> list[dict[str, Any]]:
+    """Posts for the visitor timeline, labelled; empty when they can't be read."""
+    from kalchas_api.insights import POST_KIND_ROWS
+
+    try:
+        from kalchas_db.visits import list_posts
+
+        rows = list_posts(_dsn(), since=start, until=end)
+    except Exception:
+        logger.debug("timeline posts unavailable", exc_info=True)
+        return []
+    # Full names: the short ones are board column symbols ("K", "↺").
+    names = {key: info.name for key, info in STRATEGY_INFO.items()}
+    out = []
+    for row in rows:
+        if row["kind"] == "alert":
+            teams = (
+                f"{row['home_team']} v {row['away_team']}"
+                if row.get("home_team") and row.get("away_team")
+                else "Alert"
+            )
+            strategy = names.get(row.get("strategy_key") or "", "")
+            label = f"{teams} · {strategy}" if strategy else teams
+        else:
+            label = POST_KIND_ROWS.get(row["kind"], row["kind"])
+        out.append({**row, "label": label})
+    return out
+
+
 def _live_now() -> int | None:
     try:
         from kalchas_db.presence import get_live_presence
@@ -1031,11 +1060,14 @@ def visitors_insights_route(
         items = _load_insight_visits(load_from, window.end)
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"visitors unavailable: {exc}") from exc
+    now = datetime.now(UTC)
     body = visitors_insights(
         items,
         window=window,
-        retained_since=datetime.now(UTC) - timedelta(days=RETENTION_DAYS),
+        retained_since=now - timedelta(days=RETENTION_DAYS),
         live_now=_live_now(),
+        posts=_load_posts(window.start, window.end),
+        now=now,
     )
     from kalchas_api.match_names import fill_missing_names
 

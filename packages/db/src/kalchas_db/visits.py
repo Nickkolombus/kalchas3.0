@@ -18,12 +18,15 @@ A visit ends after `VISIT_GAP_SECONDS` of silence; rows older than
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import text
 
 from kalchas_db.sync import sync_engine
+
+log = logging.getLogger(__name__)
 
 VISIT_GAP_SECONDS = 1800
 """Silence longer than this starts a new visit (the usual 30-minute rule)."""
@@ -220,6 +223,85 @@ MATCH_NAME_SOURCES = (
 )
 
 MATCH_FIELDS = ("home_team", "away_team", "league", "kickoff")
+
+# Everything the bot put in front of people, for the visitor timeline. An
+# alert's post time is its first channel's: the paid send stamps
+# `delivered_at`, the free channel `telegram_free_sent_at`; X and Discord
+# leave only an id, so they ride along as channels.
+POST_SOURCES = (
+    text(
+        """
+        SELECT LEAST(
+                   CASE WHEN delivery_status = 'sent' THEN delivered_at END,
+                   telegram_free_sent_at
+               ) AS at,
+               'alert' AS kind, strategy_key, home_team, away_team,
+               telegram_message_id IS NOT NULL AS paid,
+               telegram_free_message_id IS NOT NULL AS free,
+               twitter_tweet_id IS NOT NULL AS x,
+               discord_message_id IS NOT NULL AS discord_paid,
+               discord_free_message_id IS NOT NULL AS discord_free
+        FROM alerts
+        WHERE (delivery_status = 'sent' AND delivered_at >= :since AND delivered_at < :until)
+           OR (telegram_free_sent_at >= :since AND telegram_free_sent_at < :until)
+        """
+    ),
+    text(
+        """
+        SELECT posted_at AS at, 'recap' AS kind
+        FROM weekly_recaps
+        WHERE posted_at >= :since AND posted_at < :until
+        """
+    ),
+    text(
+        """
+        SELECT posted_at AS at, 'parlay' AS kind
+        FROM parlay_slips
+        WHERE posted_at >= :since AND posted_at < :until
+        """
+    ),
+)
+
+POST_CHANNELS = (
+    ("free", "Telegram free"),
+    ("discord_free", "Discord free"),
+    ("x", "X"),
+    ("paid", "Telegram paid"),
+    ("discord_paid", "Discord paid"),
+)
+
+
+def list_posts(dsn: str, *, since: datetime, until: datetime) -> list[dict[str, Any]]:
+    """Alert, recap and parlay posts in [since, until), oldest first.
+
+    Rows come back as ``{at, kind, strategy_key, home_team, away_team,
+    channels}``; the recap and parlay rows have no teams or strategy. A source
+    whose table is missing is skipped, so the timeline still shows the rest.
+    """
+    out: list[dict[str, Any]] = []
+    eng = sync_engine(dsn)
+    for query in POST_SOURCES:
+        try:
+            with eng.connect() as conn:
+                rows = conn.execute(query, {"since": since, "until": until}).mappings().all()
+        except Exception:
+            log.debug("timeline post source failed", exc_info=True)
+            continue
+        for row in rows:
+            if row["at"] is None:
+                continue
+            out.append(
+                {
+                    "at": row["at"],
+                    "kind": row["kind"],
+                    "strategy_key": row.get("strategy_key"),
+                    "home_team": row.get("home_team"),
+                    "away_team": row.get("away_team"),
+                    "channels": [name for col, name in POST_CHANNELS if row.get(col)],
+                }
+            )
+    out.sort(key=lambda post: post["at"])
+    return out
 
 
 def _iso(value: Any) -> str | None:
