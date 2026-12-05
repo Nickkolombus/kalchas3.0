@@ -45,6 +45,9 @@ type Visit = {
   page_loads: number;
   heartbeats: number;
   referrer: string | null;
+  /** Channel of the tagged link the visit landed on ("Telegram paid"). */
+  via: string | null;
+  post_ref: string | null;
   landing_path: string | null;
   matches: MatchRef[];
   telegram_free: boolean;
@@ -229,7 +232,7 @@ export function AdminVisitors({ api, range, zone }: { api: Api; range: Range; zo
       (bots || v.likely_human) &&
       (!picked || (Date.parse(v.first_seen) >= picked.from && Date.parse(v.first_seen) < picked.to)) &&
       (!needle ||
-        [v.country, v.ip, v.browser, v.os, v.device, v.referrer, v.landing_path]
+        [v.country, v.ip, v.browser, v.os, v.device, v.referrer, v.via, v.landing_path]
           .concat(v.matches.map((m) => `${m.home_team} ${m.away_team}`))
           .some((f) => (f || "").toLowerCase().includes(needle))),
   );
@@ -644,8 +647,9 @@ export function AdminVisitors({ api, range, zone }: { api: Api; range: Range; zo
             after 30 days, so this needs a small daily summary table.
           </li>
           <li>
-            <b>Campaigns</b> (which Telegram post or tweet sent people): needs the <code>utm_</code> tags
-            saved with each visit.
+            <b>Clicks on free posts</b>: free Telegram and Discord alerts, weekly recaps and parlays carry no link
+            to the site, so only paid alerts (and X, when it posts) can be counted. Add{" "}
+            <code>{"{match_link}"}</code> to a free template under Alert text to count them too.
           </li>
           <li>
             <b>Real paid conversions</b>: only the click on the paid button is recorded, not the subscription.
@@ -731,7 +735,8 @@ export function AdminVisitors({ api, range, zone }: { api: Api; range: Range; zo
                       <small>{v.device}</small>
                     </td>
                     <td>
-                      {v.referrer || "Direct"}
+                      {v.via ? `${v.via} post` : v.referrer || "Direct"}
+                      {v.via && v.referrer ? <small>via {v.referrer}</small> : null}
                       {v.landing_path && v.landing_path !== "/" ? <small>{v.landing_path}</small> : null}
                     </td>
                     <td className="r kit-num">{fmtDur(v.duration_seconds)}</td>

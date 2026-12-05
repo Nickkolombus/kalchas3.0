@@ -69,11 +69,17 @@ def twitter_credentials(env: Mapping[str, str] | None = None) -> TwitterCredenti
     return TwitterCredentials(*values)
 
 
-def match_link(match_id: object) -> str:
-    match = str(match_id or "").strip()
-    if not match:
+def match_link(match_id: object, *, via: str | None = None, post: str | None = None) -> str:
+    """The match on the site. `via` (the channel, e.g. ``tg-paid``) and `post`
+    (``a<alert id>``) let the visitor log say which post a click came from."""
+    params = [
+        (name, value)
+        for name, value in (("match", str(match_id or "").strip()), ("via", via), ("p", post))
+        if value
+    ]
+    if not params:
         return SITE_URL
-    return f"{SITE_URL}?match={urllib.parse.quote(match, safe='')}"
+    return f"{SITE_URL}?{urllib.parse.urlencode(params, safe='-')}"
 
 
 def html_to_tweet(text: str) -> str:
@@ -117,9 +123,9 @@ def thread_chunks(text: str, *, link: str | None = None, limit: int = TWEET_LIMI
     return [_hard_clip(chunk.strip(), limit) for chunk in chunks if chunk.strip()]
 
 
-def alert_tweet_text(caption: str, match_id: object) -> str:
+def alert_tweet_text(caption: str, match_id: object, *, post: str | None = None) -> str:
     """Built-in X alert: the free-channel caption as plain text, then the match link."""
-    return f"{html_to_tweet(caption)}\n\n↳ {match_link(match_id)}"
+    return f"{html_to_tweet(caption)}\n\n↳ {match_link(match_id, via='x', post=post)}"
 
 
 def fit_tweet(text: str, limit: int = TWEET_LIMIT) -> tuple[str, list[str]]:

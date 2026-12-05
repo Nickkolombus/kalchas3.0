@@ -9,6 +9,8 @@ export type TimelinePost = {
   channels: string[];
   /** Went somewhere new people can see it (free channels, X, recaps). */
   public: boolean;
+  /** Visitors who opened this post's own tagged link. */
+  clicks: number;
   after: number;
   before: number;
 };
@@ -17,6 +19,8 @@ export type ChannelReach = {
   channel: string;
   public: boolean;
   posts: number;
+  /** Visitors who opened any of this channel's tagged links. */
+  clicks: number;
   avg_after: number;
   avg_before: number;
 };
@@ -137,7 +141,7 @@ export function ArrivalsTimeline({
     const withDay = list.length > 1 && data.bucket_minutes > 60;
     const rows: TipRow[] = list.slice(0, TIP_POSTS).map((p) => {
       const when = `${withDay ? `${dayLabel(p.at, zone)} ` : ""}${clock(p.at, zone)}`;
-      return [`${when}  ${p.label}`, `${p.after} / ${p.before}`];
+      return [`${when}  ${p.label}`, `${p.clicks} · ${p.after} / ${p.before}`];
     });
     if (list.length > TIP_POSTS) rows.push([`and ${list.length - TIP_POSTS} more`, "click to see visits"]);
     return rows;
@@ -204,7 +208,7 @@ export function ArrivalsTimeline({
               onClick={() => onPick(pick)}
               onKeyDown={onKey(() => onPick(pick))}
               onMouseMove={(event) =>
-                showTip(`${title} · arrived ${data.reach_minutes} min after / before`, postRows(list), event.clientX, event.clientY)
+                showTip(`${title} · clicked · arrived ${data.reach_minutes} min after / before`, postRows(list), event.clientX, event.clientY)
               }
               onMouseLeave={hideTip}
             >
@@ -255,9 +259,15 @@ export function TimelineCard({
   const reach = data.reach_minutes;
   const shown = paid ? data.posts : data.posts.filter((p) => p.public);
   const hidden = data.posts.length - shown.length;
+  // Clicks are exact, so they rank first; the jump in arrivals breaks ties.
   const best = shown
-    .filter((p) => p.after > p.before)
-    .sort((a, b) => b.after - b.before - (a.after - a.before) || Date.parse(b.at) - Date.parse(a.at))
+    .filter((p) => p.clicks > 0 || p.after > p.before)
+    .sort(
+      (a, b) =>
+        b.clicks - a.clicks ||
+        b.after - b.before - (a.after - a.before) ||
+        Date.parse(b.at) - Date.parse(a.at),
+    )
     .slice(0, 5);
   const width = data.bucket_minutes >= 60 ? `${data.bucket_minutes / 60}-hour` : `${data.bucket_minutes}-minute`;
   return (
@@ -303,6 +313,7 @@ export function TimelineCard({
                 <tr>
                   <th>Does posting bring people in?</th>
                   <th className="r">Posts</th>
+                  <th className="r">Clicks</th>
                   <th className="r">After</th>
                   <th className="r">Before</th>
                 </tr>
@@ -315,6 +326,7 @@ export function TimelineCard({
                       {c.public ? null : <small>reaches existing subscribers</small>}
                     </td>
                     <td className="r kit-num">{fmtInt(c.posts)}</td>
+                    <td className="r kit-num">{fmtInt(c.clicks)}</td>
                     <td className={`r kit-num${c.avg_after > c.avg_before ? " is-up" : ""}`}>{avg(c.avg_after)}</td>
                     <td className="r kit-num">{avg(c.avg_before)}</td>
                   </tr>
@@ -322,7 +334,8 @@ export function TimelineCard({
               </tbody>
             </table>
             <p className="vis-tl-foot">
-              Average visitors arriving in the {reach} min after and before each post. Posts close together share
+              Clicks: visitors who opened one of the channel's links (tagged from 5 Dec 2026). After and
+              before: average visitors arriving in the {reach} min around each post; posts close together share
               the same arrivals.
             </p>
           </div>
@@ -330,7 +343,8 @@ export function TimelineCard({
             <table className="kit-table">
               <thead>
                 <tr>
-                  <th>Biggest jumps after a post</th>
+                  <th>Posts that brought people in</th>
+                  <th className="r">Clicks</th>
                   <th className="r">After</th>
                   <th className="r">Before</th>
                 </tr>
@@ -361,6 +375,7 @@ export function TimelineCard({
                             {p.channels.length ? p.channels.join(", ") : "all channels"}
                           </small>
                         </td>
+                        <td className="r kit-num">{fmtInt(p.clicks)}</td>
                         <td className="r kit-num">{fmtInt(p.after)}</td>
                         <td className="r kit-num">{fmtInt(p.before)}</td>
                       </tr>
@@ -368,8 +383,9 @@ export function TimelineCard({
                   })
                 ) : (
                   <tr>
-                    <td colSpan={3} className="kit-empty-cell">
-                      No {paid ? "" : "public "}post was followed by more arrivals than the half hour before it.
+                    <td colSpan={4} className="kit-empty-cell">
+                      No {paid ? "" : "public "}post was clicked or followed by more arrivals than the half hour
+                      before it.
                     </td>
                   </tr>
                 )}

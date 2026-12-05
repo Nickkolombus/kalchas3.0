@@ -32,6 +32,17 @@ MAX_ID = 64
 
 OWN_HOSTS = {"kalchas.live", "www.kalchas.live"}
 
+# The `via` tags the bot puts on its links (`kalchas_bot.templates.LINK_VIA`),
+# by what admin calls them. A hand-made `utm_source` keeps its own name.
+VIA_LABELS = {
+    "tg-paid": "Telegram paid",
+    "tg-free": "Telegram free",
+    "dc-paid": "Discord paid",
+    "dc-free": "Discord free",
+    "x": "X",
+}
+_TAG_VALUE = re.compile(r"^[A-Za-z0-9._-]{1,40}$")
+
 # Tokens that only automated clients put in a user agent. Kept deliberately
 # broad: a false "bot" only hides a row from the default view, it's still
 # there under "everything".
@@ -123,6 +134,26 @@ def referrer_host(url: str | None, own_host: str | None = None) -> str | None:
     return host[:120]
 
 
+def link_tags(request: Request) -> tuple[str | None, str | None]:
+    """(via, post) from the landing URL: the bot's ``via``/``p`` tags, or a
+    hand-made ``utm_source``/``utm_content``. Anything odd-looking is dropped."""
+    query = request.query_params
+
+    def clean(*names: str) -> str | None:
+        for name in names:
+            value = (query.get(name) or "").strip()
+            if value:
+                return value.lower() if _TAG_VALUE.match(value) else None
+        return None
+
+    return clean("via", "utm_source"), clean("p", "utm_content")
+
+
+def via_label(via: str | None) -> str | None:
+    """What admin calls a link's channel: "Telegram paid", or the raw tag."""
+    return VIA_LABELS.get(via or "", via) if via else None
+
+
 def _country(request: Request) -> str | None:
     value = (request.headers.get("CF-IPCountry") or "").strip().upper()
     return value or None
@@ -141,6 +172,7 @@ def record_page_load(request: Request, path: str) -> None:
     try:
         from kalchas_db.visits import record_page_load as store
 
+        via, post = link_tags(request)
         store(
             dsn,
             ip_masked=mask_ip(client_ip(request)),
@@ -148,6 +180,8 @@ def record_page_load(request: Request, path: str) -> None:
             user_agent=_user_agent(request),
             referrer=referrer_host(request.headers.get("referer"), request.headers.get("host")),
             landing_path=("/" + path.lstrip("/"))[:200],
+            via=via,
+            post_ref=post,
         )
     except Exception:
         log.debug("visit page-load log failed", exc_info=True)
@@ -304,6 +338,8 @@ def visit_item(row: dict[str, Any]) -> dict[str, Any]:
         "page_loads": int(row.get("page_loads") or 0),
         "heartbeats": int(row.get("heartbeats") or 0),
         "referrer": row.get("referrer"),
+        "via": via_label(row.get("via")),
+        "post_ref": row.get("post_ref"),
         "landing_path": row.get("landing_path"),
         "matches": list(row.get("matches_viewed") or []),
         "telegram_free": bool(row.get("telegram_free")),

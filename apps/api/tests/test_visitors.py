@@ -11,10 +11,12 @@ from kalchas_api.visitors import (
     bot_reason,
     classify,
     daily_summary,
+    link_tags,
     mask_ip,
     record_page_load,
     referrer_host,
     summarize_user_agent,
+    via_label,
     visit_item,
 )
 from starlette.requests import Request
@@ -170,12 +172,13 @@ def test_daily_summary_counts_by_local_day() -> None:
     assert everything[0]["filtered"] == 0
 
 
-def _request(path: str) -> Request:
+def _request(path: str, query: str = "") -> Request:
     return Request(
         {
             "type": "http",
             "method": "GET",
             "path": path,
+            "query_string": query.encode(),
             "headers": [
                 (b"user-agent", CHROME_WIN.encode()),
                 (b"cf-connecting-ip", b"198.51.100.23"),
@@ -205,6 +208,8 @@ def test_record_page_load_masks_ip_and_skips_admin(monkeypatch) -> None:
             "user_agent": CHROME_WIN,
             "referrer": "google.com",
             "landing_path": "/",
+            "via": None,
+            "post_ref": None,
         }
     ]
 
@@ -367,3 +372,33 @@ def test_admin_visitors_rejects_out_of_range_days(monkeypatch) -> None:
     client = TestClient(app)
     client.post("/api/admin/login", json={"password": "s3cret"})
     assert client.get("/api/admin/visitors", params={"days": 90}).status_code == 422
+
+
+def test_link_tags_read_the_bots_tags_or_utm() -> None:
+    assert link_tags(_request("/", "match=5&via=tg-paid&p=a123")) == ("tg-paid", "a123")
+    assert link_tags(_request("/", "utm_source=Newsletter&utm_content=Dec")) == (
+        "newsletter",
+        "dec",
+    )
+    assert link_tags(_request("/", "match=5")) == (None, None)
+    # Anything that isn't a short plain tag is dropped, not stored.
+    assert link_tags(_request("/", "via=%3Cscript%3E&p=" + "a" * 41)) == (None, None)
+
+
+def test_record_page_load_keeps_link_tags(monkeypatch) -> None:
+    import kalchas_db.visits
+
+    calls: list[dict] = []
+    monkeypatch.setenv("DATABASE_URL", "postgresql://unused")
+    monkeypatch.setattr(
+        kalchas_db.visits, "record_page_load", lambda dsn, **kwargs: calls.append(kwargs)
+    )
+    record_page_load(_request("/", "match=9&via=x&p=a7"), "/")
+    assert (calls[0]["via"], calls[0]["post_ref"]) == ("x", "a7")
+
+
+def test_visit_item_names_the_links_channel() -> None:
+    item = visit_item(_row(via="dc-free", post_ref="a7"))
+    assert (item["via"], item["post_ref"]) == ("Discord free", "a7")
+    assert visit_item(_row())["via"] is None
+    assert via_label("newsletter") == "newsletter"

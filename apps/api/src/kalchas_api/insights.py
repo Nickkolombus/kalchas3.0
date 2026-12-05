@@ -582,6 +582,10 @@ def _unique_by(
 
 
 def _source(item: Mapping[str, Any]) -> str:
+    """A tagged link names its channel ("Telegram paid post"); otherwise the
+    referring host, or Direct."""
+    if item.get("via"):
+        return f"{item['via']} post"
     return str(item.get("referrer") or "Direct")
 
 
@@ -744,8 +748,10 @@ def visitor_timeline(
     visitors who arrived in the `POST_REACH` after it and in the same span
     before it, which is the plain answer to "did that post bring anyone in?".
 
-    `posts` are ``{"at", "kind", "label", "channels"}``; `items` are visits
-    (humans only, the caller's job).
+    `posts` are ``{"at", "kind", "label", "channels", "ref"}``; `items` are
+    visits (humans only, the caller's job). A post's ``clicks`` are visitors
+    whose visit landed on its own tagged link (``post_ref`` = its ``ref``); a
+    channel's are visitors who came in on any of its links.
     """
     size = timedelta(minutes=timeline_bucket_minutes(window.days))
     # Bars follow the local clock, so a clock change makes one bar an hour
@@ -782,6 +788,17 @@ def visitor_timeline(
 
     arrivals.sort()
     times = [at for at, _ in arrivals]
+    # Exact clicks: visits that landed on a post's own tagged link.
+    by_ref: dict[str, set[str]] = defaultdict(set)
+    by_via: dict[str, set[str]] = defaultdict(set)
+    for item in items:
+        at = parse_time(item.get("first_seen"))
+        if at is None or not start <= at < stop:
+            continue
+        if item.get("post_ref"):
+            by_ref[str(item["post_ref"])].add(visitor_key(item))
+        if item.get("via"):
+            by_via[str(item["via"])].add(visitor_key(item))
 
     def who(lo: datetime, hi: datetime) -> int:
         return len({key for _, key in arrivals[bisect_left(times, lo) : bisect_left(times, hi)]})
@@ -803,6 +820,7 @@ def visitor_timeline(
                 "label": post.get("label") or "",
                 "channels": names,
                 "public": kind != "alert" or any(c in PUBLIC_CHANNELS for c in names),
+                "clicks": len(by_ref.get(str(post.get("ref") or ""), ())),
                 "after": after,
                 "before": before,
             }
@@ -819,6 +837,7 @@ def visitor_timeline(
             "channel": name,
             "public": name not in PRIVATE_CHANNELS,
             "posts": channels[name]["posts"],
+            "clicks": len(by_via.get(name, ())),
             "avg_after": channels[name]["after"] / channels[name]["posts"],
             "avg_before": channels[name]["before"] / channels[name]["posts"],
         }

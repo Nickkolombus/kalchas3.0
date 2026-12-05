@@ -53,7 +53,9 @@ TOUCH_PAGE_LOAD = text(
         last_seen = NOW(),
         page_loads = page_loads + 1,
         country = COALESCE(:country, country),
-        referrer = COALESCE(referrer, :referrer)
+        referrer = COALESCE(referrer, :referrer),
+        via = COALESCE(via, :via),
+        post_ref = COALESCE(post_ref, :post_ref)
     WHERE id = :id
     """
 )
@@ -61,14 +63,17 @@ TOUCH_PAGE_LOAD = text(
 INSERT_PAGE_LOAD = text(
     """
     INSERT INTO visitor_sessions (
-        visitor_id, ip_masked, country, user_agent, referrer, landing_path, page_loads
-    ) VALUES (NULL, :ip_masked, :country, :user_agent, :referrer, :landing_path, 1)
+        visitor_id, ip_masked, country, user_agent, referrer, landing_path, page_loads,
+        via, post_ref
+    ) VALUES (
+        NULL, :ip_masked, :country, :user_agent, :referrer, :landing_path, 1, :via, :post_ref
+    )
     """
 )
 
 FIND_FOR_HEARTBEAT = text(
     """
-    SELECT id, visitor_id, page_loads, referrer, landing_path, first_seen
+    SELECT id, visitor_id, page_loads, referrer, landing_path, first_seen, via, post_ref
     FROM visitor_sessions
     WHERE last_seen >= NOW() - (:gap_seconds || ' seconds')::INTERVAL
       AND (
@@ -96,6 +101,8 @@ TOUCH_HEARTBEAT = text(
         user_agent = COALESCE(:user_agent, user_agent),
         referrer = COALESCE(referrer, :referrer),
         landing_path = COALESCE(landing_path, :landing_path),
+        via = COALESCE(via, :via),
+        post_ref = COALESCE(post_ref, :post_ref),
         matches_viewed = CASE
             WHEN CAST(:match_id AS TEXT) IS NULL
               OR CAST(:match_id AS TEXT) = ANY(matches_viewed)
@@ -171,7 +178,7 @@ SELECT_VISITS = text(
     SELECT s.id, s.visitor_id, s.ip_masked, s.country, s.user_agent, s.referrer,
            s.landing_path, s.first_seen, s.last_seen, s.page_loads, s.heartbeats,
            s.matches_viewed, s.telegram_free, s.telegram_paid, s.watchlist,
-           v.first_ever, v.visit_count
+           s.via, s.post_ref, v.first_ever, v.visit_count
     FROM visitor_sessions s
     LEFT JOIN LATERAL (
         SELECT MIN(first_seen) AS first_ever, COUNT(*)::int AS visit_count
@@ -235,7 +242,7 @@ POST_SOURCES = (
                    CASE WHEN delivery_status = 'sent' THEN delivered_at END,
                    telegram_free_sent_at
                ) AS at,
-               'alert' AS kind, strategy_key, home_team, away_team,
+               'alert' AS kind, 'a' || id AS ref, strategy_key, home_team, away_team,
                telegram_message_id IS NOT NULL AS paid,
                telegram_free_message_id IS NOT NULL AS free,
                twitter_tweet_id IS NOT NULL AS x,
@@ -274,8 +281,10 @@ POST_CHANNELS = (
 def list_posts(dsn: str, *, since: datetime, until: datetime) -> list[dict[str, Any]]:
     """Alert, recap and parlay posts in [since, until), oldest first.
 
-    Rows come back as ``{at, kind, strategy_key, home_team, away_team,
-    channels}``; the recap and parlay rows have no teams or strategy. A source
+    Rows come back as ``{at, kind, ref, strategy_key, home_team, away_team,
+    channels}``; ``ref`` is the ``p`` tag the post's links carry (alerts only:
+    recaps and parlays name the site without a link). The recap and parlay rows
+    have no teams or strategy. A source
     whose table is missing is skipped, so the timeline still shows the rest.
     """
     out: list[dict[str, Any]] = []
@@ -294,6 +303,7 @@ def list_posts(dsn: str, *, since: datetime, until: datetime) -> list[dict[str, 
                 {
                     "at": row["at"],
                     "kind": row["kind"],
+                    "ref": row.get("ref"),
                     "strategy_key": row.get("strategy_key"),
                     "home_team": row.get("home_team"),
                     "away_team": row.get("away_team"),
@@ -336,14 +346,22 @@ def record_page_load(
     user_agent: str | None,
     referrer: str | None,
     landing_path: str | None,
+    via: str | None = None,
+    post_ref: str | None = None,
 ) -> None:
-    """Log one HTML page load; repeat loads inside the gap extend the same row."""
+    """Log one HTML page load; repeat loads inside the gap extend the same row.
+
+    `via` and `post_ref` are the link's tags (which channel, which post); the
+    first ones a visit lands with are kept.
+    """
     params = {
         "ip_masked": ip_masked,
         "country": country or None,
         "user_agent": user_agent or None,
         "referrer": referrer,
         "landing_path": landing_path,
+        "via": via or None,
+        "post_ref": post_ref or None,
         "gap_seconds": VISIT_GAP_SECONDS,
     }
     eng = sync_engine(dsn)
@@ -384,6 +402,8 @@ def record_heartbeat(
         "match_id": match_id or None,
         "max_matches": MAX_MATCHES_PER_VISIT,
         "gap_seconds": VISIT_GAP_SECONDS,
+        "via": None,
+        "post_ref": None,
     }
     eng = sync_engine(dsn)
     with eng.begin() as conn:
@@ -406,6 +426,8 @@ def record_heartbeat(
                 "landing_path": next(
                     (r["landing_path"] for r in donors if r["landing_path"]), None
                 ),
+                "via": next((r["via"] for r in donors if r.get("via")), None),
+                "post_ref": next((r["post_ref"] for r in donors if r.get("post_ref")), None),
             },
         )
         if absorbed:

@@ -911,6 +911,26 @@ class ChannelText:
         return (self.caption, self.fallback) != self.builtin
 
 
+LINK_VIA: dict[str, str] = {
+    "paid": "tg-paid",
+    "free": "tg-free",
+    "discord_paid": "dc-paid",
+    "discord_free": "dc-free",
+    "x": "x",
+}
+"""The ``via`` each channel's match link carries, so the site can tell which
+channel a click came from. The API reads the same names (`kalchas_api.visitors`)."""
+
+
+def post_ref(rows: Sequence[Mapping[str, Any]]) -> str | None:
+    """``a<id>`` of the alert a message is anchored on: the ``p`` its links carry."""
+    raw = rows[0].get("id") if rows else None
+    try:
+        return f"a{int(raw)}" if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 @dataclass
 class AlertTexts:
     paid: ChannelText
@@ -942,6 +962,18 @@ def alert_texts(
     ``strategy`` overrides that, for admin's preview.
     """
     match_id = rows[0].get("match_id") if rows else None
+    post = post_ref(rows)
+
+    def link(via: str) -> str:
+        return _esc(match_link(match_id, via=via, post=post))
+
+    def tagged(values: dict[str, str], channel: str) -> dict[str, str]:
+        return {**values, "match_link": link(LINK_VIA[channel])}
+
+    def retag(text: str, old: str, new: str) -> str:
+        """A text made for one channel, with its link switched to another's."""
+        return text.replace(link(LINK_VIA[old]), link(LINK_VIA[new]))
+
     # Free channels, X and the site carry no Over bet; Comeback's free post
     # carries its double chance (``free_bet_line``).
     free_line = free_bet_line(rows)
@@ -963,7 +995,7 @@ def alert_texts(
             plain,
             paid_plain.caption,
             plain.caption,
-            alert_tweet_text(plain.caption, match_id),
+            alert_tweet_text(plain.caption, match_id, post=post),
         )
     lead = strategy or lead_key(rows)
     caption_values = alert_values(rows, with_score=False)
@@ -976,8 +1008,12 @@ def alert_texts(
         if picked is None:
             return base
         owner, body = picked
-        cap = render_or_builtin(body, caption_values, caption, kind="alert", limit=CAPTION_LIMIT)
-        text = render_or_builtin(body, fallback_values, fallback, kind="alert", limit=TEXT_LIMIT)
+        cap = render_or_builtin(
+            body, tagged(caption_values, channel), caption, kind="alert", limit=CAPTION_LIMIT
+        )
+        text = render_or_builtin(
+            body, tagged(fallback_values, channel), fallback, kind="alert", limit=TEXT_LIMIT
+        )
         problem = cap.problem or text.problem
         if problem:
             fallbacks.append((owner, channel, "alert", problem))
@@ -993,26 +1029,39 @@ def alert_texts(
 
     paid = tier("paid")
     free = tier("free")
-    discord_paid, discord_free = paid.caption, free.caption
+    discord_paid = retag(paid.caption, "paid", "discord_paid")
+    discord_free = retag(free.caption, "free", "discord_free")
     picked = pick(templates, lead, "discord", "alert")
     if picked is not None:
         owner, body = picked
         made = render_or_builtin(
-            body, caption_values, "", kind="alert", limit=DISCORD_LIMIT, measure=_discord_length
+            body,
+            tagged(caption_values, "discord_free"),
+            "",
+            kind="alert",
+            limit=DISCORD_LIMIT,
+            measure=_discord_length,
         )
         if made.problem:
             fallbacks.append((owner, "discord", "alert", made.problem))
         else:
             discord_free = made.text
-            discord_paid = (
-                made.text if _uses_over_tag(body) else _with_line(made.text, line, DISCORD_LIMIT)
+            discord_paid = retag(
+                made.text if _uses_over_tag(body) else _with_line(made.text, line, DISCORD_LIMIT),
+                "discord_free",
+                "discord_paid",
             )
-    x = alert_tweet_text(free.caption, match_id)
+    x = alert_tweet_text(retag(free.caption, "free", "x"), match_id, post=post)
     picked = pick(templates, lead, "x", "alert")
     if picked is not None:
         owner, body = picked
         made = render_or_builtin(
-            body, caption_values, "", kind="alert", limit=X_SOFT_LIMIT, measure=_x_weight
+            body,
+            tagged(caption_values, "x"),
+            "",
+            kind="alert",
+            limit=X_SOFT_LIMIT,
+            measure=_x_weight,
         )
         if made.problem:
             fallbacks.append((owner, "x", "alert", made.problem))

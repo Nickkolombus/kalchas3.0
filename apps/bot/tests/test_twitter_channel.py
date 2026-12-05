@@ -59,6 +59,11 @@ class TestText:
     def test_match_link(self) -> None:
         assert match_link(1234) == "https://kalchas.live/?match=1234"
         assert match_link(None) == "https://kalchas.live/"
+        assert (
+            match_link(12, via="tg-paid", post="a7")
+            == "https://kalchas.live/?match=12&via=tg-paid&p=a7"
+        )
+        assert match_link(None, via="x") == "https://kalchas.live/?via=x"
 
     def test_weight_counts_urls_as_23_and_emoji_as_2(self) -> None:
         assert tweet_weight("abc") == 3
@@ -120,7 +125,7 @@ class TestPosting:
         assert all(c.headers["authorization"].startswith("OAuth ") for c in calls)
         body = json.loads(calls[1].content)
         assert body["media"] == {"media_ids": ["m1"]}
-        assert body["text"] == "A vs B · 67′\n\n↳ https://kalchas.live/?match=55"
+        assert body["text"] == "A vs B · 67′\n\n↳ https://kalchas.live/?match=55&via=x"
         assert "reply" not in body
 
     @pytest.mark.asyncio
@@ -181,7 +186,7 @@ class TestPosting:
         assert tweet_weight(text) <= 280
         assert "Possession" not in text
         assert "Corners: 3 - 4" in text
-        assert text.endswith("Corners: 3 - 4\n\n↳ https://kalchas.live/?match=788154")
+        assert text.endswith("Corners: 3 - 4\n\n↳ https://kalchas.live/?match=788154&via=x")
 
     @pytest.mark.asyncio
     async def test_reply_threads_under_the_alert_tweet(self) -> None:

@@ -523,3 +523,44 @@ def test_top_matches_groups_viewers_by_country_and_dates_in_zone() -> None:
     assert top["countries"] == [{"label": "NL", "visitors": 2}, {"label": "FI", "visitors": 1}]
     assert rows[1]["home_team"] is None and rows[1]["date"] is None
     assert rows[1]["countries"] == [{"label": "", "visitors": 1}, {"label": "NL", "visitors": 1}]
+
+
+def test_timeline_counts_clicks_on_each_posts_own_link() -> None:
+    from kalchas_api.insights import sources, visitor_timeline
+
+    day = date(2026, 10, 31)
+    window = Window(day, day, ATHENS)
+    at = lambda h, m=0: datetime(2026, 10, 31, h, m, tzinfo=ATHENS)  # noqa: E731
+    tagged = {"via": "Telegram free", "post_ref": "a7"}
+    items = [
+        {**visit(day, "a"), **tagged, "first_seen": at(20, 5).isoformat()},
+        {**visit(day, "a"), **tagged, "first_seen": at(20, 50).isoformat()},  # same person
+        {**visit(day, "b"), **tagged, "first_seen": at(21, 0).isoformat()},
+        # Came in on a Telegram free link, but a different post's.
+        {
+            **visit(day, "c"),
+            "via": "Telegram free",
+            "post_ref": "a8",
+            "first_seen": at(20, 6).isoformat(),
+        },
+        {**visit(day, "d"), "first_seen": at(20, 7).isoformat()},
+    ]
+    posts = [
+        {
+            "at": at(20),
+            "kind": "alert",
+            "ref": "a7",
+            "label": "A v B",
+            "channels": ["Telegram free"],
+        },
+        {"at": at(20), "kind": "recap", "label": "Weekly recap", "channels": []},
+    ]
+    out = visitor_timeline(items, posts, window, now=at(23))
+    alert_post, recap = out["posts"]
+    assert alert_post["clicks"] == 2  # a and b, however often they came
+    assert recap["clicks"] == 0  # recaps carry no link
+    rows = {r["channel"]: r for r in out["by_channel"]}
+    assert rows["Telegram free"]["clicks"] == 3  # any Telegram free link
+    labels = [row["source"] for row in sources(items, None)]
+    assert labels[0] == "Telegram free post"
+    assert "Direct" in labels

@@ -234,7 +234,7 @@ def test_free_template_only_changes_free_and_its_discord() -> None:
     assert texts.discord_free == texts.free.caption
     assert texts.discord_paid == caption
     # X follows the free text when it has no template of its own.
-    assert texts.x == "Free: Arsenal\nJoin paid\n\n↳ https://kalchas.live/?match=555"
+    assert texts.x == "Free: Arsenal\nJoin paid\n\n↳ https://kalchas.live/?match=555&via=x&p=a10"
 
 
 def test_discord_template_covers_both_discord_channels() -> None:
@@ -320,11 +320,11 @@ def test_x_template_is_its_own_and_built_in_x_matches_default() -> None:
         fallback=fallback,
     )
     assert templated.x == plain.x
-    assert plain.x.endswith("\n\n↳ https://kalchas.live/?match=555")
+    assert plain.x.endswith("\n\n↳ https://kalchas.live/?match=555&via=x&p=a10")
     short = t.alert_texts(
         [row], {(D, "x", "alert"): "**{home}** {match_link}"}, caption=caption, fallback=fallback
     )
-    assert short.x == "Arsenal https://kalchas.live/?match=555"
+    assert short.x == "Arsenal https://kalchas.live/?match=555&via=x&p=a10"
     assert short.free.caption == caption
 
 
@@ -405,7 +405,7 @@ def test_preview_free_alert_shows_telegram_discord_and_x() -> None:
     assert out["problems"] == []
     assert out["telegram"] == "<b>Arsenal</b> vs Chelsea"
     assert out["discord"] == "**Arsenal** vs Chelsea"
-    assert out["x"] == "Arsenal vs Chelsea\n\n↳ https://kalchas.live/?match=555"
+    assert out["x"] == "Arsenal vs Chelsea\n\n↳ https://kalchas.live/?match=555&via=x&p=a10"
     assert out["discord_follows"] is True
     assert out["x_follows"] is True
     assert out["fell_back"] is None
@@ -439,7 +439,7 @@ def test_preview_x_alert_drops_lines_from_the_bottom_to_fit() -> None:
     assert out["limit"] == 280
     assert out["length"] > 280
     assert out["x"].startswith("Arsenal\nLine 0")
-    assert out["x"].endswith("https://kalchas.live/?match=555")
+    assert out["x"].endswith("https://kalchas.live/?match=555&via=x&p=a10")
     assert out["x_dropped"] and out["x_dropped"][-1].startswith("Line 7")
     assert out["telegram"] == "" and out["discord"] == ""
 
@@ -547,3 +547,24 @@ def test_paid_template_gets_the_line_unless_it_places_the_tag() -> None:
     )
     assert discord.discord_paid == "Arsenal\n\n" + LINE
     assert discord.discord_free == "Arsenal"
+
+
+def test_each_channel_links_with_its_own_tag() -> None:
+    row = _row()
+    caption, fallback = t.builtin_alert([row])
+    body = "{home}\n↳ {match_link}"
+    texts = t.alert_texts(
+        [row],
+        {(D, "paid", "alert"): body, (D, "free", "alert"): body},
+        caption=caption,
+        fallback=fallback,
+    )
+    link = "https://kalchas.live/?match=555&amp;via={}&amp;p=a10"
+    assert texts.paid.caption.endswith(link.format("tg-paid"))
+    assert texts.paid.fallback.endswith(link.format("tg-paid"))
+    assert texts.free.caption.endswith(link.format("tg-free"))
+    assert texts.discord_paid.endswith(link.format("dc-paid"))
+    assert texts.discord_free.endswith(link.format("dc-free"))
+    # X follows the free text, with the free link switched to X's own tag.
+    assert "via=tg-free" not in texts.x
+    assert texts.x.endswith("?match=555&via=x&p=a10")

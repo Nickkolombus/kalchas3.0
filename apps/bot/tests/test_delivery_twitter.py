@@ -95,7 +95,8 @@ async def test_free_fire_tweets_once_and_marks_every_row(monkeypatch: pytest.Mon
     assert tweets == []  # queued, not posted inline
     await queue.drain()
     assert len(tweets) == 1
-    assert str(tweets[0]["text"]).endswith("?match=555")
+    # Tagged as X, and as the post anchored on the first alert of the group.
+    assert str(tweets[0]["text"]).endswith("?match=555&via=x&p=a1")
     assert tweets[0]["photo_bytes"] == b"png"
     assert [call.args[1:] for call in mark_twitter.await_args_list] == [(1, "t1"), (2, "t1")]
 
