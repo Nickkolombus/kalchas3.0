@@ -181,3 +181,75 @@ def _safe_float(v: Any) -> float | None:
         return float(v)
     except (TypeError, ValueError):
         return None
+
+
+def _pair(entry: Any, legs: tuple[str, ...]) -> list[float] | None:
+    if not isinstance(entry, dict):
+        return None
+    values = [_safe_float(entry.get(leg)) for leg in legs]
+    if any(value is None or value <= 1.0 for value in values):
+        return None
+    return [float(value) for value in values]  # type: ignore[arg-type]
+
+
+def _open_lines(book: Any, goals: int) -> dict[str, list[float]]:
+    """x.5 lines still to be decided (line above the goals so far) as [over, under]."""
+    out: dict[str, list[float]] = {}
+    if not isinstance(book, dict):
+        return out
+    for key, entry in book.items():
+        line = _safe_float(key)
+        if line is None or line < goals:
+            continue
+        prices = _pair(entry, ("over", "under"))
+        if prices:
+            out[f"{line:.1f}"] = prices
+    return out
+
+
+def minute_prices(
+    live_1x2: Any,
+    goal_markets: Any,
+    *,
+    goals: int,
+    first_half: bool,
+) -> dict[str, Any] | None:
+    """Compact live prices for one stored match minute, or None with none fresh.
+
+    Kept beside each minute's stats so in-play stats can be tested against the
+    live market for every match, not only at alert moments. Callers pass only
+    fresh blocks (see `fresh_live_line`). Shape:
+    ``{"t": fetched_at, "x": [home, draw, away], "ft": {"2.5": [over, under]},
+    "h1": {...}, "ng": [home, none, away], "bt": [yes, no]}``; ``ng`` is the
+    next goal (goal number goals + 1), ``h1`` only during the first half.
+    """
+    out: dict[str, Any] = {}
+    stamp = None
+    if isinstance(live_1x2, dict):
+        x = _pair(live_1x2, ("home", "draw", "away"))
+        if x:
+            out["x"] = x
+        stamp = live_1x2.get("fetched_at")
+    if isinstance(goal_markets, dict):
+        stamp = stamp or goal_markets.get("fetched_at")
+        ft = _open_lines(goal_markets.get("ft"), goals)
+        if ft:
+            out["ft"] = ft
+        if first_half:
+            h1 = _open_lines(goal_markets.get("h1"), goals)
+            if h1:
+                out["h1"] = h1
+        ng = _pair(
+            (goal_markets.get("next_goal") or {}).get(str(int(goals) + 1)),
+            ("home", "none", "away"),
+        )
+        if ng:
+            out["ng"] = ng
+        bt = _pair(goal_markets.get("btts"), ("yes", "no"))
+        if bt:
+            out["bt"] = bt
+    if not out:
+        return None
+    if stamp:
+        out["t"] = str(stamp)
+    return out

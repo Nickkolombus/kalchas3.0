@@ -84,16 +84,17 @@ UPSERT_MATCH = text(
 UPSERT_MINUTE = text(
     """
     INSERT INTO match_minutes (
-        match_id, minute, home_stats, away_stats, home_goals, away_goals, recorded_at
+        match_id, minute, home_stats, away_stats, home_goals, away_goals, prices, recorded_at
     ) VALUES (
         :match_id, :minute, CAST(:home_stats AS jsonb), CAST(:away_stats AS jsonb),
-        :home_goals, :away_goals, NOW()
+        :home_goals, :away_goals, CAST(:prices AS jsonb), NOW()
     )
     ON CONFLICT (match_id, minute) DO UPDATE SET
         home_stats = EXCLUDED.home_stats,
         away_stats = EXCLUDED.away_stats,
         home_goals = EXCLUDED.home_goals,
         away_goals = EXCLUDED.away_goals,
+        prices = COALESCE(EXCLUDED.prices, match_minutes.prices),
         recorded_at = NOW()
     """
 )
@@ -163,7 +164,10 @@ ARCHIVE_STALE_MATCHES = text(
                 'away', mm.away_stats,
                 'home_goals', mm.home_goals,
                 'away_goals', mm.away_goals
-            )
+            ) || CASE
+                WHEN mm.prices IS NULL THEN '{}'::jsonb
+                ELSE jsonb_build_object('prices', mm.prices)
+            END
             ORDER BY mm.minute
         ) AS minutes
         FROM match_minutes mm
@@ -360,8 +364,13 @@ def upsert_match_minute_sync(
     away_team_logo: str | None = None,
     odds: dict[str, Any] | None = None,
     minute_display: str | None = None,
+    prices: dict[str, Any] | None = None,
 ) -> None:
-    """Upsert the match header and one minute snapshot in a single transaction."""
+    """Upsert the match header and one minute snapshot in a single transaction.
+
+    `prices` is the minute's live market snapshot (`kalchas_core.odds.minute_prices`);
+    None keeps whatever the row already has.
+    """
     home_stats, away_stats = block_to_side_stats(minute_block)
     eng = sync_engine(dsn)
     with eng.begin() as conn:
@@ -399,6 +408,7 @@ def upsert_match_minute_sync(
                     "away_stats": json.dumps(away_stats),
                     "home_goals": int(home_score),
                     "away_goals": int(away_score),
+                    "prices": json.dumps(prices) if prices else None,
                 },
             )
 

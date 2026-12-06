@@ -43,7 +43,7 @@ from kalchas_core.h2h import (
     build_h2h_payload,
     orient_h2h_payload,
 )
-from kalchas_core.odds import fresh_live_line
+from kalchas_core.odds import fresh_live_line, minute_prices
 from kalchas_core.over_bet import DEFAULT_FIRST_HALF_MODE, HT_O05, over_bets_for_alert
 from kalchas_core.runner import (
     DEFAULT_THRESHOLDS,
@@ -677,9 +677,36 @@ class Scanner:
                 home_team_logo=https_asset_url(match.home_team_logo) or None,
                 away_team_logo=https_asset_url(match.away_team_logo) or None,
                 odds=self._odds_payload(match.match_id),
+                prices=self._minute_prices(match),
             )
         except Exception:
             logger.exception("failed persisting minute for %s", match.match_id)
+
+    def _minute_prices(self, match: LiveMatch) -> dict | None:
+        """The live prices to keep with this minute's stats (fresh ones only).
+
+        Same feed the alerts read, already fetched every `live_odds_refresh_sec`
+        for every live match, so saving it costs no extra API calls.
+        """
+        try:
+            live = self._live_odds_by_match.get(match.match_id)
+            if live is not None and fresh_live_line({"live": live}) is None:
+                live = None
+            markets = self._live_goal_odds_by_match.get(match.match_id)
+            if markets and fresh_live_line({"live": markets}) is None:
+                markets = None
+            if live is None and not markets:
+                return None
+            first_half = _in_first_half(match.status_short)
+            return minute_prices(
+                live,
+                markets,
+                goals=int(match.home_score) + int(match.away_score),
+                first_half=first_half,
+            )
+        except Exception:
+            logger.exception("minute prices failed for %s", match.match_id)
+            return None
 
     def _prior_stored_minute(self, match_id: str) -> int:
         header: dict | None = None

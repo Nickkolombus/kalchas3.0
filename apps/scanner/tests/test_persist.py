@@ -1096,3 +1096,60 @@ def test_graded_rows_use_the_stamped_bet_or_rebuild_it_from_stored_prices() -> N
         "price": 1.7,
         "won": True,
     }
+
+
+def test_minute_row_keeps_fresh_live_prices(monkeypatch) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from kalchas_scanner.loop import Scanner
+    from kalchas_scanner.outbox import MemoryAlertSink
+
+    class Client:
+        def get_fixture_statistics(self, match_id: str):
+            return {
+                "home_team": {"on_target": 2, "off_target": 1},
+                "away_team": {"on_target": 0, "off_target": 1},
+            }
+
+        def get_fixture_events(self, match_id: str):
+            return {}
+
+        def get_live_fixtures(self):
+            return []
+
+    persist = MemoryMatchPersist()
+    scanner = Scanner(client=Client(), sink=MemoryAlertSink(), persist=persist)  # type: ignore[arg-type]
+    monkeypatch.setattr("kalchas_scanner.loop.evaluate_match", lambda *a, **k: [])
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    scanner._live_odds_by_match = {"5": {"home": 1.5, "draw": 4.0, "away": 6.0, "fetched_at": now}}
+    scanner._live_goal_odds_by_match = {
+        "5": {"fetched_at": now, "ft": {"1.5": {"over": 1.7, "under": 2.1}}}
+    }
+
+    def match(minute: int) -> LiveMatch:
+        return LiveMatch(
+            match_id="5",
+            home_team="A",
+            away_team="B",
+            home_team_id=1,
+            away_team_id=2,
+            minute=minute,
+            home_score=1,
+            away_score=0,
+            status_short="2H",
+            league_name="L",
+        )
+
+    scanner.process_match(match(60))
+    assert persist.prices["5"]["60"] == {
+        "x": [1.5, 4.0, 6.0],
+        "ft": {"1.5": [1.7, 2.1]},
+        "t": now,
+    }
+
+    old = (datetime.now(UTC) - timedelta(minutes=10)).isoformat(timespec="seconds")
+    scanner._live_odds_by_match["5"]["fetched_at"] = old
+    scanner._live_goal_odds_by_match["5"]["fetched_at"] = old
+    scanner.process_match(match(61))
+    assert "61" in persist.histories["5"]
+    assert "61" not in persist.prices["5"]

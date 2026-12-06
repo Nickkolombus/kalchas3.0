@@ -36,6 +36,7 @@ class MatchPersist(Protocol):
         away_team_logo: str | None = None,
         odds: dict[str, Any] | None = None,
         minute_display: str | None = None,
+        prices: dict[str, Any] | None = None,
     ) -> None: ...
 
     def load_history(self, match_id: str) -> dict[str, dict[str, Any]]: ...
@@ -69,6 +70,8 @@ class MemoryMatchPersist:
     matches: dict[str, dict[str, Any]] = field(default_factory=dict)
     histories: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
     events: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    prices: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+    """match_id -> minute -> live price snapshot saved with that minute."""
 
     def save_minute(
         self,
@@ -93,6 +96,7 @@ class MemoryMatchPersist:
         away_team_logo: str | None = None,
         odds: dict[str, Any] | None = None,
         minute_display: str | None = None,
+        prices: dict[str, Any] | None = None,
     ) -> None:
         previous = self.matches.get(match_id) or {}
         self.matches[match_id] = {
@@ -120,6 +124,8 @@ class MemoryMatchPersist:
         }
         if minute_block:
             self.histories.setdefault(match_id, {})[str(minute)] = dict(minute_block)
+            if prices:
+                self.prices.setdefault(match_id, {})[str(minute)] = dict(prices)
 
     def load_history(self, match_id: str) -> dict[str, dict[str, Any]]:
         return {k: dict(v) for k, v in self.histories.get(match_id, {}).items()}
@@ -161,6 +167,7 @@ class PostgresMatchPersist:
         away_team_logo: str | None = None,
         odds: dict[str, Any] | None = None,
         minute_display: str | None = None,
+        prices: dict[str, Any] | None = None,
     ) -> None:
         from kalchas_db.matches import upsert_match_minute_sync
 
@@ -186,6 +193,7 @@ class PostgresMatchPersist:
             away_team_logo=away_team_logo,
             odds=odds,
             minute_display=minute_display,
+            prices=prices,
         )
 
     def load_history(self, match_id: str) -> dict[str, dict[str, Any]]:
