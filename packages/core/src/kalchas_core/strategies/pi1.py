@@ -1,47 +1,46 @@
-"""PI1 (Strategy 6) -- InPlayScanner-style pressure, per team.
+"""PI1 (Strategy 6) -- square-rooted attacking pressure over the last 10 minutes.
 
-    PI1 = shots in the last 10 minutes × shot_points
-        + possession in whole 5% steps × possession_points
+    PI1 = √ΔSOT·sot_points + √ΔSOFFT·sofft_points
+        + √ΔCorners·corner_points + √ΔDA·da_points
+    PI1 × game_state, clamped to 0-100
 
-With the defaults (10 per shot, 0.2 per possession point) this is the PI 1
-that InPlayScanner shows and BFbot rules read. IPT's own definition (its
-tooltip, 2026-11-28): "Uses data from the last 10 minutes. Each SOT 10 points,
-each SOFFT 10 points, each 5% possession 1 point." So 59% possession is 11
-points, not 11.8. Shots are on plus off target; the feed's "Off Target"
-already includes blocked shots, so they are not added again. Possession is the
-match figure so far.
+This was the Pressure Index (Δ10′, Strategy 2) until 2026-12-07, when the two
+swapped formulas: Δ10′ now reads InPlayScanner's PI 1 (shots × 10 +
+possession / 5) and this slot keeps the old square-rooted index alive under
+the PI1 name. On 3,989 replayed matches (20 Nov-6 Dec) the two picked goals
+equally well at equal alert counts. Comeback's BFbot terms ("PI1 >= 68") read
+Δ10′, not this value, because Δ10′ is now IPT's PI 1.
 
-IPT reads its own feed, which at two BFbot bets counted about one shot more in
-the window than ours (Groningen v Willem II 74': ours 62, IPT >= 68), so a
-condition copied from BFbot may need a little slack here.
+Counting events over a window and square-rooting them gives diminishing
+returns, so a team that takes eight shots in ten minutes reads as busier than
+one taking four, but not twice as dangerous. Trailing teams' pressure counts a
+little more, leading teams' a little less (`game_state_modifier`). There is no
+time-of-match multiplier (removed 2026-11-20).
 
-Unlike the Pressure Index (Δ10′) each shot adds the same amount: six shots in
-ten minutes read twice as high as three. There is no score or clock modifier.
-
-Its alerts start switched off. Its value is there for any strategy's extra
-conditions (metric "PI1"), which is what Comeback uses it for.
+Its alerts are a slot like any other; its value is there for any strategy's
+extra conditions (metric "pi1"). Not shown on the public board.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
-from kalchas_core.match import MatchTimeline, Side, WindowClamp, resolve_window
+from kalchas_core.match import MatchTimeline, Side, TeamDeltas, WindowClamp, resolve_window
 from kalchas_core.weights import WeightSet
 
 STRATEGY_KEY = "pi1"
 
 WINDOW_MINUTES = 10
 
-# Same reach-back as the Pressure Index: a polling gap degrades the reading
-# rather than dropping it.
+# A polling gap degrades the reading rather than dropping it.
 FALLBACK_LOOKBACK_MINUTES = 15
 
 # Too little play before this minute for a ten-minute reading.
 MINIMUM_MINUTE = 5
 
-# IPT counts possession in whole steps of this many percent.
-POSSESSION_STEP = 5
+MIN_VALUE = 0.0
+MAX_VALUE = 100.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +50,9 @@ class TeamPI1:
     value: float
     shots: int
     possession: float
+    raw: float = 0.0
+    """Before the score modifier."""
+    game_state_modifier: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +66,43 @@ class PI1Result:
         return self.home if side is Side.HOME else self.away
 
 
-def evaluate(timeline: MatchTimeline, *, weights: WeightSet | None = None) -> PI1Result | None:
+def game_state_modifier(team_goals: int, opponent_goals: int) -> float:
+    """Pressure while chasing converts more often than pressure while ahead."""
+    difference = team_goals - opponent_goals
+    if difference == 0:
+        return 1.0
+    if difference == 1:
+        return 0.90
+    if difference >= 2:
+        return 0.75
+    if difference == -1:
+        return 1.15
+    return 1.10
+
+
+def raw_pressure(deltas: TeamDeltas, weights: WeightSet) -> float:
+    """Square-root-scaled event count, clamped to 0-100.
+
+    Square-rooting is what stops a burst of dangerous attacks -- the noisiest
+    input the feed provides -- from dominating the score.
+    """
+    total = (
+        math.sqrt(max(0, deltas.shots_on_target)) * weights.get(STRATEGY_KEY, "sot_points")
+        + math.sqrt(max(0, deltas.shots - deltas.shots_on_target))
+        * weights.get(STRATEGY_KEY, "sofft_points")
+        + math.sqrt(max(0, deltas.corners)) * weights.get(STRATEGY_KEY, "corner_points")
+        + math.sqrt(max(0, deltas.dangerous_attacks)) * weights.get(STRATEGY_KEY, "da_points")
+    )
+    return min(MAX_VALUE, max(MIN_VALUE, total))
+
+
+def evaluate(
+    timeline: MatchTimeline,
+    *,
+    home_goals: int = 0,
+    away_goals: int = 0,
+    weights: WeightSet | None = None,
+) -> PI1Result | None:
     """Both teams' PI1 over the last ten minutes of the current period.
 
     None when the match is too young or no window can be resolved, which is
@@ -82,22 +120,24 @@ def evaluate(timeline: MatchTimeline, *, weights: WeightSet | None = None) -> PI
     if window is None:
         return None
     w = weights or WeightSet.defaults()
-    shot_points = w.get(STRATEGY_KEY, "shot_points")
-    possession_points = w.get(STRATEGY_KEY, "possession_points")
 
-    def team(side: Side) -> TeamPI1:
-        shots = max(0, int(window.deltas(side).shots))
-        possession = float(window.end.team(side).possession)
-        steps = int(possession // POSSESSION_STEP)
+    def team(side: Side, goals: int, opponent_goals: int) -> TeamPI1:
+        deltas = window.deltas(side)
+        raw = raw_pressure(deltas, w)
+        state = game_state_modifier(goals, opponent_goals)
+        # Clamped twice, as before: a maxed-out raw score times a chasing
+        # team's 1.15 still lands at 100.
         return TeamPI1(
-            value=shots * shot_points + steps * POSSESSION_STEP * possession_points,
-            shots=shots,
-            possession=possession,
+            value=min(MAX_VALUE, max(MIN_VALUE, raw * state)),
+            shots=max(0, int(deltas.shots)),
+            possession=float(window.end.team(side).possession),
+            raw=raw,
+            game_state_modifier=state,
         )
 
     return PI1Result(
-        home=team(Side.HOME),
-        away=team(Side.AWAY),
+        home=team(Side.HOME, home_goals, away_goals),
+        away=team(Side.AWAY, away_goals, home_goals),
         window_start_minute=window.start_minute,
         window_end_minute=window.end_minute,
     )

@@ -224,12 +224,12 @@ const STRAT_ROWS: {
   },
   {
     key: "pressure_index",
-    what: "Pressure over about 10 minutes, out of 100",
+    what: "Shots in the last 10 minutes, plus possession",
     label: "Sustained pressure",
     digits: 0,
     tone: "d10",
     scale: { min: 0, max: 100 },
-    tip: "Pressure over about 10 minutes, out of 100. 70 is a surge. 90+ is a siege.",
+    tip: "Shots in the last 10 minutes, 10 points each, plus 1 point per 5% possession. Same as InPlayScanner's PI1. 70 is a surge.",
   },
   {
     key: "rule_of_three",

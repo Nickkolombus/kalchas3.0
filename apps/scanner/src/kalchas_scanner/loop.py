@@ -928,7 +928,11 @@ class Scanner:
                 first_half=first_half,
             )
             board = compact_board(raw_board)
-            pi1_teams = (raw_board.get("strategy_status") or {}).get("pi1", {}).get("teams") or {}
+            # payload "pi1" is InPlayScanner's PI 1 (Comeback's stat line, BFbot's
+            # terms). Since 2026-12-07 that reading is Δ10′, not Strategy 6.
+            pi1_teams = (raw_board.get("strategy_status") or {}).get("pressure_index", {}).get(
+                "teams"
+            ) or {}
             pi1_reading = {
                 side: (pi1_teams.get(side) or {}).get("value") for side in ("home", "away")
             }

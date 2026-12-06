@@ -36,10 +36,10 @@ from kalchas_core.xg import match_xg
 # Slot → default fire threshold (2.2 triggers.json values).
 DEFAULT_THRESHOLDS: dict[int, float] = {
     1: 1.5,  # Rule of Three unrealised goals
-    2: 75.0,  # Pressure Index
+    2: 72.0,  # Δ10′ (InPlayScanner's PI 1 since 2026-12-07)
     3: 1.0,  # Form Bar: goals behind expected pace
     4: 7.0,  # Delta 5min
-    6: 68.0,  # PI1 (InPlayScanner pressure); alerts start switched off
+    6: 70.0,  # PI1 (the square-rooted pressure index Δ10′ used before 2026-12-07)
     7: 60.0,  # K-Score
     8: 0.0,  # Comeback: minimum % chance the favourite avoids defeat
     9: 80.0,  # 1H goal: % chance of a goal before half-time, from the kickoff price
@@ -189,11 +189,15 @@ def _condition_match(
 
 def _comeback_figures(
     timeline: MatchTimeline,
-    p1: Any,
+    pi: Any,
     live_home_odds: float | None,
     live_away_odds: float | None,
 ) -> dict[Side, dict[str, float | None]]:
-    """Each team's figures for Comeback's terms."""
+    """Each team's figures for Comeback's terms.
+
+    Its "pi1" figure is InPlayScanner's PI 1, which BFbot rules read. Since
+    2026-12-07 that is Δ10′ (`pressure_index`), not Strategy 6.
+    """
     snap = timeline.current
 
     def _side(side: Side) -> dict[str, float | None]:
@@ -203,7 +207,7 @@ def _comeback_figures(
             "shots_on_target": float(team.shots_on_target) if team is not None else None,
             "dangerous_attacks": float(team.dangerous_attacks) if team is not None else None,
             "possession": float(team.possession) if team is not None else None,
-            "pi1": float(p1.team(side).value) if p1 is not None else None,
+            "pi1": float(pi.team(side).pressure) if pi is not None else None,
         }
 
     return {Side.HOME: _side(Side.HOME), Side.AWAY: _side(Side.AWAY)}
@@ -405,7 +409,7 @@ def evaluate_match(
             )
 
     if 6 in slots:
-        p1 = pi1.evaluate(timeline, weights=w)
+        p1 = pi1.evaluate(timeline, home_goals=home_goals, away_goals=away_goals, weights=w)
         if p1 is not None:
             for side in (Side.HOME, Side.AWAY):
                 reading = p1.team(side)
@@ -440,8 +444,10 @@ def evaluate_match(
             )
 
     if 8 in slots:
-        if p1 is None:
-            p1 = pi1.evaluate(timeline, weights=w)
+        if pi is None:
+            pi = pressure_index.evaluate(
+                timeline, home_goals=home_goals, away_goals=away_goals, weights=w
+            )
         cb = comeback.evaluate(
             minute=minute,
             home_goals=home_goals,
@@ -451,7 +457,7 @@ def evaluate_match(
             away_odds=away_odds,
             first_half=first_half,
             weights=w,
-            figures=_comeback_figures(timeline, p1, live_home_odds, live_away_odds),
+            figures=_comeback_figures(timeline, pi, live_home_odds, live_away_odds),
         )
         if cb.triggering_team is not None and _clears_fire(cb.trigger_value, th[8]):
             side = cb.triggering_team
@@ -471,7 +477,7 @@ def evaluate_match(
 
     if candidates and any(_slot_rows(conditions, cand.strategy_slot) for cand in candidates):
         if p1 is None:
-            p1 = pi1.evaluate(timeline, weights=w)
+            p1 = pi1.evaluate(timeline, home_goals=home_goals, away_goals=away_goals, weights=w)
         if npei_snap is None:
             npei_snap = compute_npei(timeline, weights=w)
         if pi is None:
@@ -604,7 +610,7 @@ def board_snapshot(
         threshold=th[3],
     )
     npei_snap = compute_npei(timeline, weights=w)
-    p1 = pi1.evaluate(timeline, weights=w)
+    p1 = pi1.evaluate(timeline, home_goals=home_goals, away_goals=away_goals, weights=w)
     cb = comeback.evaluate(
         minute=minute,
         home_goals=home_goals,
@@ -614,7 +620,7 @@ def board_snapshot(
         away_odds=away_odds,
         first_half=first_half,
         weights=w,
-        figures=_comeback_figures(timeline, p1, live_home_odds, live_away_odds),
+        figures=_comeback_figures(timeline, pi, live_home_odds, live_away_odds),
     )
     fh = fh_goal.evaluate(
         minute=minute,

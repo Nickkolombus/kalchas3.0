@@ -35,7 +35,8 @@ CONDITION_METRICS: tuple[tuple[str, str], ...] = (
     ("pressure_index", "Δ10′"),
     ("delta_goal", "F Bar"),
     ("kscore", "K Index"),
-    # InPlayScanner's PI 1 over the last 10' (kalchas_core.strategies.pi1).
+    # The square-rooted 10' pressure index (kalchas_core.strategies.pi1); Δ10′
+    # is InPlayScanner's PI 1 since 2026-12-07.
     ("pi1", "PI1"),
     ("shots_on_target", "SOT"),
     ("shots_off_target", "SOFF"),

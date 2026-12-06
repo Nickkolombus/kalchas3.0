@@ -61,8 +61,10 @@ class UnknownCoefficientError(KeyError):
     """Raised when asking for a coefficient that is not in the registry."""
 
 
-# Pre-scale Pressure Index points (sqrt · 13/8/5/2). Drop so the doubled
-# defaults (26/16/10/4) apply unless admin saved a different value.
+# Pre-scale square-rooted pressure points (sqrt · 13/8/5/2). Drop so the
+# doubled defaults (26/16/10/4) apply unless admin saved a different value.
+# These were the Pressure Index's (Δ10′) until 2026-12-07; that formula is
+# now PI1's, so its points live under "pi1".
 _STALE_PRESSURE_POINTS: Mapping[str, float] = MappingProxyType(
     {
         "sot_points": 13.0,
@@ -76,8 +78,8 @@ _STALE_PRESSURE_POINTS: Mapping[str, float] = MappingProxyType(
 def _drop_stale_pressure_points(
     overrides: Mapping[str, Mapping[str, float]],
 ) -> Mapping[str, Mapping[str, float]]:
-    """Ignore factory Pressure Index points saved before the IPT-scale bump."""
-    pressure = overrides.get("pressure_index")
+    """Ignore factory square-rooted pressure points saved before the IPT-scale bump."""
+    pressure = overrides.get("pi1")
     if not isinstance(pressure, Mapping):
         return overrides
     dropped: dict[str, float] = {}
@@ -94,9 +96,9 @@ def _drop_stale_pressure_points(
         return overrides
     cleaned = dict(overrides)
     if dropped:
-        cleaned["pressure_index"] = dropped
+        cleaned["pi1"] = dropped
     else:
-        cleaned.pop("pressure_index", None)
+        cleaned.pop("pi1", None)
     return cleaned
 
 

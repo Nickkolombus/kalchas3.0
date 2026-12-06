@@ -110,17 +110,17 @@ class TestPresets:
         weights = WeightSet.from_preset("npei", "Accuracy-biased")
         assert weights.get("npei", "w2_shot_accuracy") == 0.55
 
-    def test_pressure_index_defaults_are_the_doubled_scale(self) -> None:
+    def test_pi1_square_root_defaults_are_the_doubled_scale(self) -> None:
         weights = WeightSet.defaults()
-        assert weights.get("pressure_index", "sot_points") == 26.0
-        assert weights.get("pressure_index", "sofft_points") == 16.0
-        assert weights.get("pressure_index", "corner_points") == 10.0
-        assert weights.get("pressure_index", "da_points") == 4.0
+        assert weights.get("pi1", "sot_points") == 26.0
+        assert weights.get("pi1", "sofft_points") == 16.0
+        assert weights.get("pi1", "corner_points") == 10.0
+        assert weights.get("pi1", "da_points") == 4.0
 
-    def test_stale_pressure_index_factory_points_are_dropped(self) -> None:
+    def test_stale_square_root_factory_points_are_dropped(self) -> None:
         weights = WeightSet.from_overrides(
             {
-                "pressure_index": {
+                "pi1": {
                     "sot_points": 13.0,
                     "sofft_points": 8.0,
                     "corner_points": 5.0,
@@ -129,20 +129,26 @@ class TestPresets:
                 }
             }
         )
-        assert weights.get("pressure_index", "sot_points") == 26.0
-        assert weights.get("pressure_index", "sofft_points") == 16.0
-        assert weights.get("pressure_index", "corner_points") == 10.0
-        assert weights.get("pressure_index", "da_points") == 4.0
-        # A retired coefficient still saved in the database is ignored.
-        assert "time_mult_0_30" not in weights.overrides.get("pressure_index", {})
+        assert weights.get("pi1", "sot_points") == 26.0
+        assert weights.get("pi1", "sofft_points") == 16.0
+        assert weights.get("pi1", "corner_points") == 10.0
+        assert weights.get("pi1", "da_points") == 4.0
+        # A coefficient the formula does not have is ignored.
+        assert "time_mult_0_30" not in weights.overrides.get("pi1", {})
 
-    def test_custom_pressure_index_points_are_kept(self) -> None:
-        weights = WeightSet.from_overrides(
-            {"pressure_index": {"sot_points": 20.0, "da_points": 3.0}}
-        )
-        assert weights.get("pressure_index", "sot_points") == 20.0
-        assert weights.get("pressure_index", "da_points") == 3.0
-        assert weights.get("pressure_index", "sofft_points") == 16.0
+    def test_custom_pi1_points_are_kept(self) -> None:
+        weights = WeightSet.from_overrides({"pi1": {"sot_points": 20.0, "da_points": 3.0}})
+        assert weights.get("pi1", "sot_points") == 20.0
+        assert weights.get("pi1", "da_points") == 3.0
+        assert weights.get("pi1", "sofft_points") == 16.0
+
+    def test_d10_points_are_ipts_and_old_square_root_rows_are_ignored(self) -> None:
+        """Δ10′ took InPlayScanner's formula on 2026-12-07; its old saved rows
+        (moved to PI1 by migration 0054) must not break loading if any remain."""
+        weights = WeightSet.from_overrides({"pressure_index": {"sot_points": 14.0}})
+        assert weights.get("pressure_index", "shot_points") == 10.0
+        assert weights.get("pressure_index", "possession_points") == 0.2
+        assert "sot_points" not in weights.overrides.get("pressure_index", {})
 
     def test_stored_omega_overrides_are_ignored(self) -> None:
         """Omega is retired; its saved weight rows must not break loading."""

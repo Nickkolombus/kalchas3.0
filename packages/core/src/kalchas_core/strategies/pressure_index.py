@@ -1,29 +1,31 @@
-"""Pressure Index (Strategy 2) -- attacking momentum over a rolling window.
+"""Pressure Index, Δ10′ (Strategy 2) -- InPlayScanner's PI 1, per team.
 
-    PI = √ΔSOT·sot_points + √ΔSOFFT·sofft_points
-       + √ΔCorners·corner_points + √ΔDA·da_points
-    PI × game_state, clamped to 0-100
+    Δ10′ = shots in the last 10 minutes × shot_points
+         + possession in whole 5% steps × 5 × possession_points
 
-There is no time-of-match multiplier any more (removed 2026-11-20): it pushed
-the top readings late (52% after 75'), where the odds already expect the goal,
-and at equal alert counts the boosted index picked no more goals than the odds.
+With the defaults (10 per shot, 0.2 per possession point) this is the PI 1
+that InPlayScanner shows and BFbot rules read: "Each SOT 10 points, each SOFFT
+10 points, each 5% possession 1 point" (IPT's tooltip, 2026-11-28). So 59%
+possession is 11 points, not 11.8. Shots are on plus off target; the feed's
+"Off Target" already includes blocked shots, so they are not added again.
+Possession is the match figure so far. There is no cap, score or clock
+modifier: six shots in ten minutes read twice as high as three.
 
-Counting events over a window and square-rooting them gives diminishing
-returns, so a team that takes eight shots in ten minutes reads as busier than
-one taking four, but not twice as dangerous.
+Swapped in 2026-12-07. On 3,989 replayed matches (20 Nov-6 Dec) this formula
+and the old square-rooted one (now Strategy 6, `pi1`) picked goals equally
+well at equal alert counts, and slightly better at high volume, so Δ10′ took
+the simpler, IPT-matching formula. Comeback's BFbot terms ("PI1 >= 68") read
+this value, since it is IPT's PI 1.
 
-Alongside the main window, a short burst window catches surges the longer
-window smooths away.
+IPT reads its own feed, which at two BFbot bets counted about one shot more in
+the window than ours, so a rule copied from BFbot may need a little slack.
 
-Ported from Kalchas 2.2 `utils/pressure_index_service.py`, whose
-`PressureIndexService` was instantiated at module import and read its window
-length from a JSON file in that constructor -- importing the module touched
-the filesystem, and the window could not be varied per call.
+Alongside the main window, `burst` is the same count over the last three
+minutes (shots only).
 """
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -49,13 +51,17 @@ FALLBACK_LOOKBACK_MINUTES = 15
 # A match is not evaluated before this minute; there is too little history.
 MINIMUM_MINUTE = 5
 
-MIN_PRESSURE = 0.0
-MAX_PRESSURE = 100.0
+# IPT counts possession in whole steps of this many percent.
+POSSESSION_STEP = 5
 
 
 @dataclass(frozen=True, slots=True)
 class TeamPressure:
-    """One team's pressure reading, with the factors behind it."""
+    """One team's reading, with the window behind it.
+
+    `raw_pressure` equals `pressure` and `game_state_modifier` is 1.0: the
+    fields stay for readers of the old square-rooted index.
+    """
 
     pressure: float
     raw_pressure: float
@@ -94,38 +100,12 @@ class PressureIndexResult:
         return Side.HOME if self.home.pressure > self.away.pressure else Side.AWAY
 
 
-def game_state_modifier(team_goals: int, opponent_goals: int) -> float:
-    """Pressure while chasing converts more often than pressure while ahead.
-
-    Unlike Strategy 1's equivalent, these are fixed rather than admin-tunable,
-    and take no account of the clock. Carried over as-is.
-    """
-    difference = team_goals - opponent_goals
-    if difference == 0:
-        return 1.0
-    if difference == 1:
-        return 0.90
-    if difference >= 2:
-        return 0.75
-    if difference == -1:
-        return 1.15
-    return 1.10
-
-
-def raw_pressure(deltas: TeamDeltas, weights: WeightSet) -> float:
-    """Square-root-scaled event count, clamped to 0-100.
-
-    Square-rooting is what stops a burst of dangerous attacks -- the noisiest
-    input the feed provides -- from dominating the score.
-    """
-    total = (
-        math.sqrt(deltas.shots_on_target) * weights.get(STRATEGY_KEY, "sot_points")
-        + math.sqrt(max(0, deltas.shots - deltas.shots_on_target))
-        * weights.get(STRATEGY_KEY, "sofft_points")
-        + math.sqrt(deltas.corners) * weights.get(STRATEGY_KEY, "corner_points")
-        + math.sqrt(deltas.dangerous_attacks) * weights.get(STRATEGY_KEY, "da_points")
+def team_value(shots: int, possession: float, weights: WeightSet) -> float:
+    """IPT's PI 1 from a window's shot count and the possession so far."""
+    steps = int(max(0.0, float(possession)) // POSSESSION_STEP)
+    return max(0, int(shots)) * weights.get(STRATEGY_KEY, "shot_points") + (
+        steps * POSSESSION_STEP * weights.get(STRATEGY_KEY, "possession_points")
     )
-    return min(MAX_PRESSURE, max(MIN_PRESSURE, total))
 
 
 def _team_pressure(
@@ -133,28 +113,22 @@ def _team_pressure(
     burst_window: ActivityWindow | None,
     side: Side,
     *,
-    goals: int,
-    opponent_goals: int,
     weights: WeightSet,
 ) -> TeamPressure:
     deltas = window.deltas(side)
-    raw = raw_pressure(deltas, weights)
-
-    state = game_state_modifier(goals, opponent_goals)
-
-    # Clamped twice, as in 2.2: once inside raw_pressure and again after the
-    # modifier, so a maxed-out raw score multiplied by a chasing team's 1.15
-    # still lands at 100 rather than 115.
-    pressure = min(MAX_PRESSURE, max(MIN_PRESSURE, raw * state))
-
-    burst = raw_pressure(burst_window.deltas(side), weights) if burst_window else 0.0
-
+    possession = float(window.end.team(side).possession)
+    value = team_value(deltas.shots, possession, weights)
+    burst = (
+        max(0, int(burst_window.deltas(side).shots)) * weights.get(STRATEGY_KEY, "shot_points")
+        if burst_window
+        else 0.0
+    )
     return TeamPressure(
-        pressure=pressure,
-        raw_pressure=raw,
+        pressure=value,
+        raw_pressure=value,
         burst=burst,
         deltas=deltas,
-        game_state_modifier=state,
+        game_state_modifier=1.0,
     )
 
 
@@ -168,6 +142,9 @@ def evaluate(
     burst_minutes: int = DEFAULT_BURST_MINUTES,
 ) -> PressureIndexResult | None:
     """Pressure for both teams over the most recent window.
+
+    `home_goals` / `away_goals` are accepted for callers of the old index and
+    ignored: the reading has no score modifier.
 
     Returns None when the match is too young or no window can be resolved.
     2.2 returned `{'home': 0.0, 'away': 0.0, 'total': 0.0}` in that case, which
@@ -199,22 +176,8 @@ def evaluate(
     w = weights or WeightSet.defaults()
 
     return PressureIndexResult(
-        home=_team_pressure(
-            window,
-            burst_window,
-            Side.HOME,
-            goals=home_goals,
-            opponent_goals=away_goals,
-            weights=w,
-        ),
-        away=_team_pressure(
-            window,
-            burst_window,
-            Side.AWAY,
-            goals=away_goals,
-            opponent_goals=home_goals,
-            weights=w,
-        ),
+        home=_team_pressure(window, burst_window, Side.HOME, weights=w),
+        away=_team_pressure(window, burst_window, Side.AWAY, weights=w),
         window_start_minute=window.start_minute,
         window_end_minute=window.end_minute,
     )

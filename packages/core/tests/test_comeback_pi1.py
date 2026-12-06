@@ -1,4 +1,5 @@
-"""PI1 (slot 6), Comeback (slot 8), condition offsets and the result market.
+"""InPlayScanner's PI 1 (Δ10′ since 2026-12-07), Comeback (slot 8), condition
+offsets and the result market.
 
 Numbers are from Borac Banja Luka 2-3 Atalanta (26 Nov 2026), the match the
 user's BFbot lay won: Atalanta 1.44 at kickoff, 2-1 down at 87'.
@@ -11,7 +12,7 @@ from kalchas_core.conditions import ConditionMatch, passes_extra_conditions
 from kalchas_core.cooldown import CooldownBook, CooldownRules
 from kalchas_core.match import Side
 from kalchas_core.runner import BOARD_HIDDEN_KEYS, board_snapshot, evaluate_match
-from kalchas_core.strategies import comeback, pi1
+from kalchas_core.strategies import comeback, pressure_index
 from kalchas_core.weights import WeightSet
 
 # Atalanta's minute rows (cumulative), 77' to 87': six shots, 64% possession.
@@ -56,17 +57,17 @@ def _comeback(minutes, minute, home_goals, away_goals, odds, live=None, weights=
     )
 
 
-def test_pi1_is_ten_per_shot_plus_possession_over_five() -> None:
-    result = pi1.evaluate(timeline_from(ATALANTA, current_minute=87))
+def test_d10_is_ipts_pi1_ten_per_shot_plus_possession_over_five() -> None:
+    result = pressure_index.evaluate(timeline_from(ATALANTA, current_minute=87))
     assert result is not None
-    assert result.away.shots == 6
+    assert result.away.deltas.shots == 6
     # IPT: 10 per shot, 1 point per whole 5% of possession (64% -> 12, 36% -> 7).
-    assert result.away.value == 6 * 10 + 12
-    assert result.home.value == 7
+    assert result.away.pressure == 6 * 10 + 12
+    assert result.home.pressure == 7
 
 
-def test_pi1_has_no_reading_before_minute_five() -> None:
-    assert pi1.evaluate(timeline_from({1: {}, 4: {}}, current_minute=4)) is None
+def test_d10_has_no_reading_before_minute_five() -> None:
+    assert pressure_index.evaluate(timeline_from({1: {}, 4: {}}, current_minute=4)) is None
 
 
 def test_comeback_chance_is_the_favourites_and_needs_its_figures() -> None:

@@ -75,16 +75,14 @@ STRATEGY_INFO: Mapping[str, StrategyInfo] = MappingProxyType(
             name="Pressure Index",
             short="Δ10′",
             equation=(
-                "PI = sqrt(SOT_Δ)·sot_points + sqrt(SOFFT_Δ)·sofft_points"
-                " + sqrt(Corner_Δ)·corner_points + sqrt(DA_Δ)·da_points\n"
-                "     × GameState × TimeMult,  clamped to [0, 100]"
+                "Δ10′ = shots in the last 10' x shot_points + possession % x possession_points\n"
+                "shots = on + off target (off target already includes blocked)"
             ),
             blurb=(
-                "Tracks attacking momentum over a rolling 10-minute window. Each "
-                "shot, corner, and dangerous attack adds weighted points "
-                "(sqrt-scaled so bursts don't dominate). Game-state and time-of-match "
-                "modifiers adjust the final value — pressure while trailing late "
-                "converts to goals more often than pressure while leading early."
+                "InPlayScanner's PI 1 (since 7 Dec), so a BFbot rule like 'PI1 >= 68' "
+                "means the same as Δ10′ >= 68. Every shot in the last 10 minutes adds the "
+                "same amount, plus the match possession so far in whole 5% steps. No cap, "
+                "score or clock modifier. Comeback's PI1 terms read this value."
             ),
         ),
         "delta_goal": StrategyInfo(
@@ -160,18 +158,18 @@ STRATEGY_INFO: Mapping[str, StrategyInfo] = MappingProxyType(
         ),
         "pi1": StrategyInfo(
             slot="6",
-            name="PI1 (InPlayScanner pressure)",
+            name="PI1 (square-rooted pressure)",
             short="PI1",
             equation=(
-                "PI1 = shots in the last 10' x shot_points + possession % x possession_points\n"
-                "shots = on + off target (off target already includes blocked)"
+                "PI1 = sqrt(SOT_Δ)·sot_points + sqrt(SOFFT_Δ)·sofft_points"
+                " + sqrt(Corner_Δ)·corner_points + sqrt(DA_Δ)·da_points\n"
+                "     × GameState,  clamped to [0, 100]"
             ),
             blurb=(
-                "InPlayScanner's PI 1, so a BFbot rule like 'PI1 >= 68' means the same "
-                "here. Every shot in the last 10 minutes adds the same amount (unlike "
-                "Δ10′, which square-roots), plus the match possession so far. Not on the "
-                "board. Alerts start switched off; any strategy can use it as an extra "
-                "condition (metric PI1)."
+                "The formula Δ10′ used until 7 Dec: shots, corners and dangerous attacks "
+                "in the last 10 minutes, square-rooted so bursts don't dominate, with a "
+                "little extra for a trailing team. Not on the board. Not what BFbot or "
+                "Comeback call PI1 any more: that is now Δ10′."
             ),
         ),
         "comeback": StrategyInfo(
@@ -390,34 +388,22 @@ REGISTRY: Mapping[str, tuple[WeightSpec, ...]] = MappingProxyType(
         ),
         "pressure_index": _specs(
             WeightSpec(
-                "sot_points",
-                "Shot on target points",
-                26.0,
+                "shot_points",
+                "Points per shot",
+                10.0,
                 1.0,
-                40.0,
-                1.0,
-                "Points per sqrt(shot-on-target Δ) — largest contributor.",
-            ),
-            WeightSpec(
-                "sofft_points",
-                "Shot off target points",
-                16.0,
-                0.0,
                 30.0,
-                1.0,
-                "Points per sqrt(shot-off-target Δ).",
-            ),
-            WeightSpec(
-                "corner_points", "Corner points", 10.0, 0.0, 20.0, 1.0, "Points per sqrt(corner Δ)."
-            ),
-            WeightSpec(
-                "da_points",
-                "Dangerous attack points",
-                4.0,
-                0.0,
-                12.0,
                 0.5,
-                "Points per sqrt(dangerous-attack Δ) — the noisy input, so low weight.",
+                "Each shot (on or off target) in the last 10 minutes. InPlayScanner uses 10.",
+            ),
+            WeightSpec(
+                "possession_points",
+                "Points per possession %",
+                0.2,
+                0.0,
+                1.0,
+                0.01,
+                "Times the match possession so far. InPlayScanner uses 0.2 (possession / 5).",
             ),
         ),
         # Form Bar is goals-vs-form arithmetic with no tunable coefficients; its
@@ -644,22 +630,34 @@ REGISTRY: Mapping[str, tuple[WeightSpec, ...]] = MappingProxyType(
         ),
         "pi1": _specs(
             WeightSpec(
-                "shot_points",
-                "Points per shot",
-                10.0,
+                "sot_points",
+                "Shot on target points",
+                26.0,
                 1.0,
-                30.0,
-                0.5,
-                "Each shot (on or off target) in the last 10 minutes. InPlayScanner uses 10.",
+                40.0,
+                1.0,
+                "Points per sqrt(shot-on-target Δ) — largest contributor.",
             ),
             WeightSpec(
-                "possession_points",
-                "Points per possession %",
-                0.2,
+                "sofft_points",
+                "Shot off target points",
+                16.0,
                 0.0,
+                30.0,
                 1.0,
-                0.01,
-                "Times the match possession so far. InPlayScanner uses 0.2 (possession / 5).",
+                "Points per sqrt(shot-off-target Δ).",
+            ),
+            WeightSpec(
+                "corner_points", "Corner points", 10.0, 0.0, 20.0, 1.0, "Points per sqrt(corner Δ)."
+            ),
+            WeightSpec(
+                "da_points",
+                "Dangerous attack points",
+                4.0,
+                0.0,
+                12.0,
+                0.5,
+                "Points per sqrt(dangerous-attack Δ) — the noisy input, so low weight.",
             ),
         ),
         "comeback": _comeback_specs(),
@@ -679,7 +677,7 @@ BUILTIN_PRESETS: Mapping[str, Mapping[str, Mapping[str, float]]] = MappingProxyT
                 "quality_slope": 0.55,
             },
         },
-        "pressure_index": {
+        "pi1": {
             "Balanced (default)": {},
             "Shots emphasized": {
                 "sot_points": 32.0,
@@ -726,7 +724,7 @@ BUILTIN_PRESETS: Mapping[str, Mapping[str, Mapping[str, float]]] = MappingProxyT
         "kscore": {
             "Fitted (default)": {},
         },
-        "pi1": {
+        "pressure_index": {
             "InPlayScanner (default)": {},
         },
         "comeback": {
