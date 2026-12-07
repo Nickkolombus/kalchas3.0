@@ -2727,6 +2727,15 @@ body {
   fill: var(--text-6f9bd1);
 }
 
+/* An invisible column over each minute of the dangerous-attacks graph, for its hover. */
+.mp-tl-hit {
+  fill: transparent;
+}
+
+.mp-tl-hit:hover {
+  fill: var(--text-ffffff-07);
+}
+
 .mp-tl-goal line {
   stroke: var(--text-f2ebe0-55);
   stroke-width: 1;

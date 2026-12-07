@@ -621,7 +621,7 @@ function cumulativeToPerMinute(
 type TimelineView = "pressure" | "shots" | "unrealised";
 
 const TIMELINE_VIEWS: { id: TimelineView; label: string; short: string }[] = [
-  { id: "pressure", label: "Pressure", short: "Pressure" },
+  { id: "pressure", label: "Dangerous attacks", short: "Dangerous" },
   { id: "shots", label: "Shots on target", short: "Shots" },
   { id: "unrealised", label: "Unrealised goals", short: "Unrealised" },
 ];
@@ -631,7 +631,7 @@ const GRAPH_W = 900;
 const GRAPH_LEFT = 26;
 const GRAPH_RIGHT = 10;
 const AXIS_MINUTES = [0, 15, 30, 45, 60, 75, 90];
-/** Pressure is smoothed over five minutes, the middle one counting most. */
+/** Dangerous attacks are averaged over five minutes, the middle one counting most. */
 const MOMENTUM_WEIGHTS = [1, 2, 3, 2, 1];
 // Rows of the drawing: home events, the plot, away events, the minute axis.
 // The compact one sits on top of the Stats tab.
@@ -640,25 +640,45 @@ const ROWS = {
   compact: { home: 9, top: 21, bottom: 81, away: 93, height: 116 },
 };
 
+type FlowPoint = { minute: number; home: number; away: number; net: number; from: number; to: number };
+
 /** One value per minute: who was on top. Each team's dangerous attacks per
- * minute, smoothed over five minutes, home minus away. */
-function momentum(per: PulsePoint[]): { minute: number; home: number; away: number; net: number }[] {
+ * minute, averaged over the five minutes around it, home minus away. `from`
+ * and `to` are the first and last minute the average had. */
+function momentum(per: PulsePoint[]): FlowPoint[] {
   const byMinute = new Map(per.map((p) => [p.minute, p]));
   return per.map((p) => {
     let home = 0;
     let away = 0;
     let weight = 0;
+    let from = p.minute;
+    let to = p.minute;
     MOMENTUM_WEIGHTS.forEach((w, i) => {
       const at = byMinute.get(p.minute + i - 2);
       if (!at) return;
+      from = Math.min(from, at.minute);
+      to = Math.max(to, at.minute);
       home += w * at.home;
       away += w * at.away;
       weight += w;
     });
     home /= weight || 1;
     away /= weight || 1;
-    return { minute: p.minute, home, away, net: home - away };
+    return { minute: p.minute, home, away, net: home - away, from, to };
   });
+}
+
+/** The hover for one minute of the dangerous-attacks graph, e.g. "48': Humble
+ * Lions ahead by 1.3 dangerous attacks a minute (Molynes 0.0, Humble Lions 1.3,
+ * averaged over 46'–48')." */
+function attackTip(p: FlowPoint, homeName: string, awayName: string): string {
+  const gap = Math.abs(p.net);
+  const lead =
+    gap < 0.05
+      ? "Level on dangerous attacks"
+      : `${p.net > 0 ? homeName : awayName} ahead by ${gap.toFixed(1)} dangerous attacks a minute`;
+  const span = p.from === p.to ? `in minute ${p.minute}` : `averaged over ${p.from}'–${p.to}'`;
+  return `${p.minute}': ${lead} (${homeName} ${p.home.toFixed(1)}, ${awayName} ${p.away.toFixed(1)} a minute, ${span}).`;
 }
 
 /** The ⚽ emoji centred on (x, y) inside a drawing. */
@@ -675,7 +695,7 @@ function Football({ x, y, size }: { x: number; y: number; size: number }) {
  * top and below when the away side was. Goals and cards sit above the graph
  * for the home team and below it for the away team. The switch shows shots
  * on target the same way, or unrealised goals as two lines; it always opens
- * on pressure. */
+ * on dangerous attacks. */
 function TimelineGraph({
   points,
   story,
@@ -690,7 +710,7 @@ function TimelineGraph({
   homeName: string;
   awayName: string;
   minute: number;
-  /** Pressure only, shorter, without the switch: the Stats tab's header graph. */
+  /** Dangerous attacks only, shorter, without the switch: the Stats tab's header graph. */
   compact?: boolean;
   /** Opens the full Timeline tab. */
   onMore?: () => void;
@@ -717,8 +737,20 @@ function TimelineGraph({
   const mid = (rows.top + rows.bottom) / 2;
   const half = (rows.bottom - rows.top) / 2;
   const events = story.filter((e) => e.kind !== "sub");
+  // Dangerous attacks a minute, per minute; also read by the goal hovers.
+  const flow =
+    view === "pressure"
+      ? momentum(
+          cumulativeToPerMinute(
+            points,
+            (p) => Number(p.dangerous_attacks.home || 0),
+            (p) => Number(p.dangerous_attacks.away || 0),
+          ),
+        )
+      : [];
+  const flowAt = new Map(flow.map((p) => [p.minute, p]));
   const blurb = {
-    pressure: `Who was on top, minute by minute: above the line when ${homeName} had more dangerous attacks, below when ${awayName} did. Goals and cards sit on their team's side.`,
+    pressure: `Dangerous attacks a minute, averaged over the 5 minutes around each one. Each bar is the gap between the teams: above the line when ${homeName} had more, below when ${awayName} did. Point at a minute for the numbers. Goals and cards sit on their team's side.`,
     shots: `Shots on target, minute by minute: ${homeName} above the line, ${awayName} below.`,
     unrealised: `Shots against the scoreboard, minute by minute. Above 1, a goal is overdue; below 0, they've scored more than their chances.`,
   }[view];
@@ -751,7 +783,10 @@ function TimelineGraph({
     const stemTo = (rows.top + rows.bottom) / 2;
     return (
       <g key={`e${i}`} className="mp-tl-goal">
-        <title>{`${e.minute}' goal: ${e.player} ${(e.scoreAfter ?? "").replace("-", "–")}`}</title>
+        <title>
+          {`${e.minute}' goal: ${e.player} ${(e.scoreAfter ?? "").replace("-", "–")}`}
+          {flowAt.has(e.minute) ? `\n${attackTip(flowAt.get(e.minute)!, homeName, awayName)}` : ""}
+        </title>
         <line x1={cx} x2={cx} y1={e.side === "away" ? row - 7 : row + 7} y2={stemTo} />
         <Football x={cx} y={row} size={14} />
       </g>
@@ -817,12 +852,6 @@ function TimelineGraph({
       </>
     );
   } else {
-    const per = cumulativeToPerMinute(
-      points,
-      (p) => Number(p.dangerous_attacks.home || 0),
-      (p) => Number(p.dangerous_attacks.away || 0),
-    );
-    const flow = momentum(per);
     const peak = Math.max(0.6, ...flow.map((p) => Math.abs(p.net)));
     body = (
       <>
@@ -840,12 +869,16 @@ function TimelineGraph({
               width={barWidth}
               height={h}
               rx={1}
-            >
-              <title>{`${p.minute}': ${home ? homeName : awayName} on top (dangerous attacks a minute, over 5 minutes: ${homeName} ${p.home.toFixed(1)}, ${awayName} ${p.away.toFixed(1)})`}</title>
-            </rect>
+            />
           );
         })}
         <line className="mp-tl-mid" x1={GRAPH_LEFT} x2={W - GRAPH_RIGHT} y1={mid} y2={mid} />
+        {/* The whole column of each minute answers a hover, short bars too. */}
+        {flow.map((p) => (
+          <rect key={`h${p.minute}`} className="mp-tl-hit" x={x(p.minute - 1)} y={rows.top} width={step} height={rows.bottom - rows.top}>
+            <title>{attackTip(p, homeName, awayName)}</title>
+          </rect>
+        ))}
       </>
     );
   }
@@ -854,7 +887,7 @@ function TimelineGraph({
     <section className={`wl-sec mp-tl${compact ? " is-compact" : ""}`}>
       {compact ? (
         <div className="mp-tl-head">
-          <h3>Who&apos;s on top</h3>
+          <h3>Dangerous attacks: who&apos;s on top</h3>
           {onMore ? (
             <button type="button" className="mp-tl-more" onClick={onMore}>
               Full timeline →
