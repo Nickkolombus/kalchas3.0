@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from kalchas_core.watchlist.profile import (
+    DEFAULT_NORMS,
     MIN_LEAGUE_GAMES,
     LeagueNorms,
     PlayedGame,
@@ -350,12 +351,15 @@ def _early(
     first_half: Mapping[str, Any] | None,
 ) -> list[Pattern]:
     """A goal before half-time, from the teams', league's and meetings'
-    first-half records (`first_half.first_half_mark`)."""
+    first-half records (`first_half.first_half_mark`). Scored against the
+    all-match rate, not the league's: the chance already carries the league,
+    and measuring it against the league again left almost nothing standing
+    out (about 4 a day, against 26 a day landing 80% this way)."""
     if not first_half:
         return []
     chance = float(first_half["chance"])
     norm = norms.rate("first_half_goal")
-    score = _lift(chance, norm)
+    score = _lift(chance, DEFAULT_NORMS["first_half_goal"])
     if score <= 0:
         return []
     (hc, hn), (ac, an) = first_half["home"], first_half["away"]

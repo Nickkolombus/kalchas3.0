@@ -139,3 +139,16 @@ def test_older_pages_get_a_mark_from_their_pattern_table() -> None:
     assert mark_from_research(old) == first_half_mark((7, 10), (8, 10), 0.72, None)
     assert list_row(old, "1:L")["first_half"] == first_half_mark((7, 10), (8, 10), 0.72, None)
     assert list_row(PAGE, "1:L")["first_half"] is None
+
+
+def test_scored_against_all_matches_not_the_league() -> None:
+    """A high-scoring league's own rate is already in the chance: a match at
+    about 78% in a 78% league still stands out against the 72% of all matches."""
+    home, away = both_score_teams()
+    mark = first_half_mark((9, 10), (9, 10), 0.78, None)
+    assert mark is not None and 0.75 < mark["chance"] < 0.85
+    found = {
+        p.key: p
+        for p in match_patterns(home, away, norms(first_half_goal=0.78), league="", first_half=mark)
+    }
+    assert found["first_half_goal"].score >= 0.15
