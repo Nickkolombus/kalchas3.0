@@ -371,6 +371,7 @@ def _early(
     if meetings:
         detail += f" So did {_of(meetings[0], meetings[1])} of their last meetings."
     detail += f" Matches with records like these had one about {_pct(chance)} of the time."
+    detail = detail[0].upper() + detail[1:]  # "All 10 of ..."
     return [
         Pattern(
             key="first_half_goal",

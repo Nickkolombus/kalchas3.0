@@ -85,7 +85,12 @@ def test_pattern_reads_the_mark() -> None:
     }
     early = found["first_half_goal"]
     assert early.title == "A goal before half-time looks likely."
-    assert "9 of 10 of" in early.detail
+    assert early.detail.startswith("9 of 10 of")
+    full = first_half_mark((10, 10), (9, 10), 0.80, None)
+    lead = {p.key: p for p in match_patterns(home, away, norms(), league="", first_half=full)}[
+        "first_half_goal"
+    ]
+    assert lead.detail.startswith("All 10 of")
     assert "the Ligue 2 average of 72%" in early.detail
     assert "So did all 5 of their last meetings." in early.detail
     assert early.brief.startswith("From their record: a first-half goal about 8")
