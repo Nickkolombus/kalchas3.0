@@ -157,3 +157,17 @@ def test_scored_against_all_matches_not_the_league() -> None:
         for p in match_patterns(home, away, norms(first_half_goal=0.78), league="", first_half=mark)
     }
     assert found["first_half_goal"].score >= 0.15
+
+
+def test_a_quiet_row_past_the_day_cap_still_says_what_stands_out() -> None:
+    pattern = {
+        "key": "first_half_goal",
+        "tag": "First-half goals",
+        "brief": "From their record: a first-half goal about 88%.",
+    }
+    capped = {**PAGE, "watch": "quiet", "score": 0.45, "patterns": [{**pattern, "score": 0.45}]}
+    row = list_row(capped, "1:L")
+    assert row["reason"] == pattern["brief"]
+    assert row["headline"] == "" and row["lead_key"] == "" and row["outcome"] is None
+    weak = {**capped, "score": 0.1, "patterns": [{**pattern, "score": 0.1}]}
+    assert list_row(weak, "1:L")["reason"] == ""

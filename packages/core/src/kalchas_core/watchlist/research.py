@@ -305,6 +305,10 @@ def list_row(research: Mapping[str, Any], league_key: str) -> dict[str, Any]:
     the row carries the score and whether its lead pattern landed."""
     patterns = research.get("patterns") or []
     top = patterns[0] if patterns and research["watch"] != "quiet" else None
+    # A quiet match can still have a real pattern: the day's cap
+    # (`cap_levels`) leaves many past the first ten of each rating quiet.
+    # Its row says what stands out; it is not a pick, so no headline or outcome.
+    strongest = patterns[0] if patterns and patterns[0]["score"] >= POINT_MIN else None
     odds = research.get("odds") or {}
     result = research.get("result") or None
     first_half = mark_from_research(research)
@@ -325,7 +329,7 @@ def list_row(research: Mapping[str, Any], league_key: str) -> dict[str, Any]:
         # None: built before patterns carried a side (the board then reads it from the key).
         "lead_side": top.get("side") if top else "",
         "headline": top["title"] if top else "",
-        "reason": top["brief"] if top else "",
+        "reason": top["brief"] if top else strongest["brief"] if strongest else "",
         "tags": _tags(patterns),
         "result": {k: result.get(k) for k in ("status", "label", "home", "away", "pens")}
         if result
