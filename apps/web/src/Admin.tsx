@@ -44,6 +44,8 @@ type StrategyConfig = {
   send_tips: boolean;
   /** Lowest live price a BACK tip goes to tips.csv at; null = any price. */
   tips_min_price: number | null;
+  /** 1H goal: the board shows its pill from this chance (%); null = 80. */
+  board_min_pct: number | null;
   market: "goal" | "avoid_defeat";
   enabled: boolean;
   success_window_minutes: number;
@@ -122,6 +124,7 @@ const SETTING_FIELDS = [
   "post_alerts",
   "send_tips",
   "tips_min_price",
+  "board_min_pct",
   "market",
   "enabled",
   "success_window_minutes",
@@ -355,6 +358,7 @@ export function AdminApp() {
             post_alerts: row.post_alerts,
             send_tips: row.send_tips,
             tips_min_price: row.tips_min_price ?? 0,
+            board_min_pct: row.board_min_pct ?? 0,
             enabled: row.enabled,
           })),
         }),
@@ -892,9 +896,34 @@ function StrategiesPage({
             <h3>When it fires</h3>
             <p>The fire threshold, how long to wait before firing again, and the latest minute it may fire.</p>
             <div className="adm-fields">
-              <Field label="Fire threshold" help="Fires when the value reaches this" changed={changed("threshold")}>
+              <Field
+                label={c.key === "fh_goal" ? "Alert from (%)" : "Fire threshold"}
+                help={
+                  c.key === "fh_goal"
+                    ? "Alerts (and tips BFbot) on matches whose chance of a goal before half-time is at least this"
+                    : "Fires when the value reaches this"
+                }
+                changed={changed("threshold")}
+              >
                 <input type="number" step="0.1" value={c.threshold} onChange={(e) => onPatch(c.slot, { threshold: Number(e.target.value) })} />
               </Field>
+              {c.key === "fh_goal" ? (
+                <Field
+                  label="Show on dashboard from (%)"
+                  help="The board's '1H goal' pill appears from this chance. Separate from the alert. Blank = 80"
+                  changed={changed("board_min_pct")}
+                >
+                  <input
+                    type="number"
+                    min={1}
+                    max={99}
+                    step={1}
+                    placeholder="80"
+                    value={c.board_min_pct ?? ""}
+                    onChange={(e) => onPatch(c.slot, { board_min_pct: numberOrNull(e.target.value) })}
+                  />
+                </Field>
+              ) : null}
               <Field label="Cooldown (min)" help="Wait before firing again on the same match" changed={changed("cooldown_minutes")}>
                 <input type="number" min={0} step={1} value={c.cooldown_minutes} onChange={(e) => onPatch(c.slot, { cooldown_minutes: Number(e.target.value) })} />
               </Field>

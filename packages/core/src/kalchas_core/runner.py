@@ -42,7 +42,7 @@ DEFAULT_THRESHOLDS: dict[int, float] = {
     6: 70.0,  # PI1 (the square-rooted pressure index Δ10′ used before 2026-12-07)
     7: 60.0,  # K-Score
     8: 0.0,  # Comeback: minimum % chance the favourite avoids defeat
-    9: 80.0,  # 1H goal: % chance of a goal before half-time, from the kickoff price
+    9: 80.0,  # 1H goal: % chance of a goal before half-time, from the teams', league's and meetings' first halves
 }
 
 BOARD_HIDDEN_KEYS: frozenset[str] = frozenset({"pi1", "comeback", "fh_goal"})

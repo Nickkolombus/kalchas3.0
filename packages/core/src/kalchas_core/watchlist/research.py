@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from datetime import date
 from typing import Any, Final
 
-from kalchas_core.watchlist.first_half import first_half_chance
+from kalchas_core.watchlist.first_half import Record, first_half_mark, mark_from_research
 from kalchas_core.watchlist.patterns import (
     NOTABLE,
     STRONG,
@@ -184,6 +184,11 @@ def league_label(fixture: Mapping[str, Any]) -> str:
     return name or "league"
 
 
+def _ht_record(profile: TeamProfile) -> Record:
+    games = profile.ht_games
+    return sum(1 for g in games if g.first_half_goal), len(games)
+
+
 def build_match_research(
     fixture: Mapping[str, Any],
     *,
@@ -200,18 +205,31 @@ def build_match_research(
     overall_record: Mapping[str, Any] | None,
     meetings: Sequence[PlayedGame] = (),
     shots: Mapping[str, Any] | None = None,
+    first_half_h2h: Record | None = None,
 ) -> dict[str, Any]:
     """The research page for one match. ``h2h`` is an oriented H2H payload
     (``kalchas_core.h2h.orient_h2h_payload``); ``shots`` is ``{"home", "away"}``
-    from `kalchas_core.watchlist.shots.team_shots`, either side `None`."""
+    from `kalchas_core.watchlist.shots.team_shots`, either side `None`.
+    ``first_half_h2h`` is the past meetings' first halves
+    (`first_half.meetings_record`), for the first-half goal chance."""
     league = league_label(fixture)
     if "all" in (home_source, away_source):
         norms = default_norms()
     if norms.games == 0:
         league = ""
     h2h_patterns = (h2h or {}).get("patterns") if h2h else None
+    first_half = first_half_mark(
+        _ht_record(home), _ht_record(away), norms.rate("first_half_goal"), first_half_h2h
+    )
     patterns = match_patterns(
-        home, away, norms, league=league, h2h=h2h_patterns, odds=odds, meetings=meetings
+        home,
+        away,
+        norms,
+        league=league,
+        h2h=h2h_patterns,
+        odds=odds,
+        meetings=meetings,
+        first_half=first_half,
     )
     timing_home, timing_away = _timing_side(home), _timing_side(away)
     positions = {int(r["team_id"]): r for r in table}
@@ -239,6 +257,7 @@ def build_match_research(
         "home": team(home, "home"),
         "away": team(away, "away"),
         "odds": dict(odds) if odds else None,
+        "first_half": first_half,
         "watch": watch_level(patterns),
         "score": watch_score(patterns),
         "points": [_pattern_out(p) for p in patterns if p.score >= POINT_MIN][:POINTS_SHOWN],
@@ -288,7 +307,7 @@ def list_row(research: Mapping[str, Any], league_key: str) -> dict[str, Any]:
     top = patterns[0] if patterns and research["watch"] != "quiet" else None
     odds = research.get("odds") or {}
     result = research.get("result") or None
-    first_half = first_half_chance(odds)
+    first_half = mark_from_research(research)
     return {
         "match_id": research["match_id"],
         "kickoff": research["kickoff"],
@@ -296,11 +315,10 @@ def list_row(research: Mapping[str, Any], league_key: str) -> dict[str, Any]:
         "home": {k: research["home"][k] for k in ("name", "badge", "position")},
         "away": {k: research["away"][k] for k in ("name", "badge", "position")},
         "odds": {k: odds[k] for k in ("home", "draw", "away") if k in odds} or None,
-        # Chance of a goal before half-time from the Over 2.5 price; the live
-        # board marks the top tenth (`first_half.BADGE_MIN`).
-        "first_half": {"chance": round(first_half, 3), "over_2_5": float(odds["over_2_5"])}
-        if first_half is not None
-        else None,
+        # Chance of a goal before half-time from the teams', league's and
+        # meetings' records (`first_half`); the live board marks the matches
+        # at or above Strategy 9's "show on the board from" setting.
+        "first_half": first_half,
         "watch": research["watch"],
         "score": research["score"],
         "lead_key": top["key"] if top else "",

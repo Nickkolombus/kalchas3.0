@@ -27,8 +27,22 @@ export type Pick = {
   outcome_note?: string;
 };
 
-/** A match the Over 2.5 price puts in the top tenth for a goal before half-time. */
-export type FirstHalfMark = { match_id: string; chance: number; over_2_5: number };
+/** A match marked for a goal before half-time, with the records behind its chance. */
+/** [games with a goal before half-time, games]. */
+type HalfRecord = [number, number];
+
+export type FirstHalfMark = {
+  match_id: string;
+  chance: number;
+  home?: HalfRecord | null;
+  away?: HalfRecord | null;
+  league_pct?: number | null;
+  h2h?: HalfRecord | null;
+};
+
+function halves([count, n]: HalfRecord): string {
+  return `${count} of ${n}`;
+}
 
 type LivePicks = { today: string; next?: Pick | null; picks: Pick[]; first_half?: FirstHalfMark[] };
 
@@ -404,10 +418,10 @@ export function firstHalfVerdict(
   return (goals ?? []).some((g) => g.minute > 0 && g.minute <= 45) ? "landed" : "unknown";
 }
 
-/** "1H goal 82%" next to the home team, on matches whose Over 2.5 price puts
- * a goal before half-time in the top tenth. Ticks when one comes, strikes
- * through at a goalless half-time. Left off where the watchlist pick on the
- * same match already says it. */
+/** "1H goal 82%" next to the home team, on matches whose first-half record
+ * (both teams', the league's, their meetings') reaches Strategy 9's "show on
+ * dashboard from" setting. Ticks when one comes, strikes through at a goalless
+ * half-time. Left off where the watchlist pick on the same match already says it. */
 export function FirstHalfTag({
   matchId,
   score,
@@ -441,12 +455,16 @@ export function FirstHalfTag({
         cardClass="hover-card-pick hover-card-fh"
         body={
           <div className="pick-tip">
-            <p className="pick-tip-k">First-half goal · from the price</p>
+            <p className="pick-tip-k">First-half goal · from their record</p>
             <p>
-              <b>About {pct}% for a goal before half-time.</b> Over 2.5 goals was priced{" "}
-              {mark.over_2_5.toFixed(2)} at kick-off. Matches priced like this had a first-half goal
-              about {pct}% of the time, against 72% of all matches.
+              <b>About {pct}% for a goal before half-time.</b>
             </p>
+            <ul className="pick-tip-list">
+              {mark.home ? <li>Home side: {halves(mark.home)} recent games had one</li> : null}
+              {mark.away ? <li>Away side: {halves(mark.away)} recent games had one</li> : null}
+              {mark.h2h ? <li>Their meetings: {halves(mark.h2h)}</li> : null}
+              {mark.league_pct != null ? <li>League average: {mark.league_pct}%</li> : null}
+            </ul>
             {now ? <p className="pick-tip-now">{now}</p> : null}
           </div>
         }

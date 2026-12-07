@@ -196,16 +196,16 @@ STRATEGY_INFO: Mapping[str, StrategyInfo] = MappingProxyType(
             name="1H goal",
             short="1H",
             equation=(
-                "Chance = a goal before half-time, from the\n"
-                "         kickoff Over/Under 2.5 price\n"
+                "Chance = a goal before half-time, from both teams'\n"
+                "         first halves, the league's and their meetings\n"
                 "Fires once at 0-0 in the 1st half if Chance >= threshold\n"
                 "Lands on any goal before half-time"
             ),
             blurb=(
                 "The board's '1H goal' tag as a strategy, so it can go to BFbot's tips feed "
-                "(first-half Over 0.5, BACK) and be graded. Matches at 80% or more had a "
-                "first-half goal 82-84% of the time; backing pays only above about 1.25 after "
-                "commission. A match bet: no team, so extra conditions do not apply. Set the "
+                "(first-half Over 0.5, BACK) and be graded. Matches at 80% or more (about 10 a "
+                "day) had a first-half goal 82% of the time, 75% or more (about 60 a day) 77%. "
+                "'Show on dashboard from' sets the board's pill apart from the alert. A match bet: no team, so extra conditions do not apply. Set the "
                 "latest minute under '1st half: don't fire after'."
             ),
         ),

@@ -10,6 +10,7 @@ internal: the models below leave it out, so it is never served publicly.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import threading
@@ -19,6 +20,8 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/watchlist", tags=["watchlist"])
 
@@ -132,12 +135,16 @@ class Pick(BaseModel):
 
 
 class FirstHalfMark(BaseModel):
-    """A match the Over 2.5 price puts in the top tenth for a goal before
-    half-time, for the live board's "1H goal" mark."""
+    """A match whose first-half goal chance reaches Strategy 9's "show on the
+    board from" setting, for the live board's "1H goal" mark, with the
+    records the chance came from: [games with a goal before half-time, games]."""
 
     match_id: str
     chance: float
-    over_2_5: float
+    home: list[int] | None = None
+    away: list[int] | None = None
+    league_pct: int | None = None
+    h2h: list[int] | None = None
 
 
 class LivePicks(BaseModel):
@@ -443,12 +450,25 @@ def _pick(row: dict, day: str) -> Pick:
     )
 
 
+def _first_half_board_min(dsn: str, default: float) -> float:
+    """Strategy 9's "show on the board from" as 0-1; the default when blank
+    or unreadable."""
+    try:
+        from kalchas_db.settings import first_half_board_min
+
+        pct = first_half_board_min(dsn)
+    except Exception:
+        logger.exception("1H goal board threshold unavailable")
+        return default
+    return default if pct is None else pct / 100
+
+
 @router.get("/picks", response_model=LivePicks)
 def watchlist_picks() -> LivePicks:
     """For the live board: every strong watch and worth a look of yesterday
     and today (late games cross midnight), the next strong watch of today
     still to kick off, and the matches marked for a first-half goal."""
-    from kalchas_core.watchlist.first_half import BADGE_MIN
+    from kalchas_core.watchlist.first_half import DEFAULT_BOARD_MIN
     from kalchas_db.watchlist import load_watchlist_day
 
     now = datetime.now(UTC)
@@ -458,16 +478,22 @@ def watchlist_picks() -> LivePicks:
     first_half: list[FirstHalfMark] = []
     try:
         dsn = _dsn()
+        board_min = _first_half_board_min(dsn, DEFAULT_BOARD_MIN)
         for day in (today - timedelta(days=1), today):
             doc = load_watchlist_day(dsn, day.isoformat()) or {}
             for row in doc.get("matches") or []:
                 early = row.get("first_half") or {}
-                if float(early.get("chance") or 0) >= BADGE_MIN:
+                # Rows from before 2026-12-07 carry the price-based chance:
+                # no records, so no mark.
+                if "home" in early and float(early.get("chance") or 0) >= board_min:
                     first_half.append(
                         FirstHalfMark(
                             match_id=str(row["match_id"]),
                             chance=float(early["chance"]),
-                            over_2_5=float(early.get("over_2_5") or 0),
+                            home=early.get("home"),
+                            away=early.get("away"),
+                            league_pct=early.get("league_pct"),
+                            h2h=early.get("h2h"),
                         )
                     )
                 if row.get("watch") not in ("strong", "look"):

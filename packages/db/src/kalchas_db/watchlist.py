@@ -59,6 +59,8 @@ FIRST_HALF_CHANCES = text(
     WHERE d.day = ANY(:days)
       AND jsonb_typeof(d.payload->'matches') = 'array'
       AND m->'first_half'->>'chance' IS NOT NULL
+      -- the history-based chance (2026-12-07 on); older rows hold the price's
+      AND m->'first_half'->'home' IS NOT NULL
     """
 )
 
@@ -126,7 +128,9 @@ def load_watchlist_month(dsn: str, start: date, end: date) -> list[dict[str, Any
 
 def first_half_chances(dsn: str, days: list[date]) -> dict[str, float]:
     """match id -> chance (0-1) of a goal before half-time, as the board's
-    "1H goal" tag reads it, for every watchlist match on these days."""
+    "1H goal" tag reads it, for every watchlist match on these days. Only
+    the history-based chance: a row still holding the old price-based one
+    is left out until the day is rebuilt."""
     with sync_engine(dsn).connect() as conn:
         rows = conn.execute(FIRST_HALF_CHANCES, {"days": list(days)}).mappings().all()
     return {str(r["match_id"]): float(r["chance"]) for r in rows if r["match_id"]}

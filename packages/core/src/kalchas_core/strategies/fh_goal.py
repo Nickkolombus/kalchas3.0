@@ -1,10 +1,11 @@
-"""1H goal (Strategy 9) -- a goal before half-time, from the kickoff price.
+"""1H goal (Strategy 9) -- a goal before half-time, from the first-half records.
 
 The board's "1H goal 80%" tag as a strategy, so its matches can go to BFbot's
 tips feed and be graded like any alert. The chance is the watchlist's
-(`kalchas_core.watchlist.first_half`): the Over/Under 2.5 price at kickoff,
-turned into the chance of a goal before half-time. Matches at 80% or more
-(about 27 a day) had one 82-84% of the time.
+(`kalchas_core.watchlist.first_half`): both teams' recent first halves, the
+league's and their past meetings, weighted by how well each predicted past
+results. Matches at 80% or more (about 10 a day) had one 82% of the time. The
+board's pill has its own threshold (`strategy_rules.board_min_pct`).
 
 It fires once, early in the first half while it is still 0-0, when the chance
 reaches the fire threshold (in %). The scanner reads matches from 5', so that
@@ -16,7 +17,7 @@ rule's "1st half: don't fire after". It is a match bet, not a team's: the alert
 has no team, and any goal before half-time lands it. In the tips feed a first-half alert at 0-0
 is FIRST_HALF_GOALS_05, Over 0.5 Goals, BACK.
 
-There is no live input: the price has already said everything the model uses.
+There is no live input: the records are fixed at kick-off.
 Whether it pays depends on the first-half Over 0.5 price BFbot gets, which the
 alert payload records when it fires.
 """

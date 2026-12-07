@@ -158,27 +158,28 @@ def test_picks_lists_strong_watches_and_the_next_to_kick_off(
 
 def test_picks_carry_the_first_half_marks(client: TestClient, monkeypatch) -> None:
     row = DAY["matches"][0]
-    marked = {
-        **row,
-        "match_id": "301",
-        "watch": "quiet",
-        "first_half": {"chance": 0.83, "over_2_5": 1.38},
-    }
-    below = {**row, "match_id": "302", "first_half": {"chance": 0.76, "over_2_5": 1.7}}
+    mark = {"chance": 0.83, "home": [8, 10], "away": [7, 10], "league_pct": 74, "h2h": None}
+    marked = {**row, "match_id": "301", "watch": "quiet", "first_half": mark}
+    below = {**row, "match_id": "302", "first_half": {**mark, "chance": 0.76}}
+    priced = {**row, "match_id": "304", "first_half": {"chance": 0.9, "over_2_5": 1.2}}
     older = {**row, "match_id": "303"}  # built before the field existed
     yesterday = {**DAY, "matches": [{**marked, "match_id": "300"}]}
-    today = {**DAY, "matches": [marked, below, older]}
+    today = {**DAY, "matches": [marked, below, older, priced]}
     monkeypatch.setattr(
         "kalchas_db.watchlist.load_watchlist_day",
         lambda dsn, day: today if day == "2026-11-03" else yesterday,
     )
+    board_min: list[float | None] = [None]
+    monkeypatch.setattr("kalchas_db.settings.first_half_board_min", lambda dsn: board_min[0])
     body = client.get("/api/watchlist/picks").json()
-    assert body["first_half"] == [
-        {"match_id": "300", "chance": 0.83, "over_2_5": 1.38},
-        {"match_id": "301", "chance": 0.83, "over_2_5": 1.38},
-    ]
+    expected = {"match_id": "301", **mark}
+    # Blank setting: 80%. The old price-based chance (304) never marks.
+    assert body["first_half"] == [{**expected, "match_id": "300"}, expected]
     # A quiet match carries the mark but is not a pick.
     assert "301" not in {p["match_id"] for p in body["picks"]}
+    board_min[0] = 75.0
+    body = client.get("/api/watchlist/picks").json()
+    assert [m["match_id"] for m in body["first_half"]] == ["300", "301", "302"]
 
 
 def test_live_scores_for_unsettled_matches_under_way(client: TestClient, monkeypatch) -> None:

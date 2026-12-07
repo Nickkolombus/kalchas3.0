@@ -13,7 +13,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
-from kalchas_core.watchlist.first_half import first_half_chance
 from kalchas_core.watchlist.profile import (
     MIN_LEAGUE_GAMES,
     LeagueNorms,
@@ -348,36 +347,33 @@ def _early(
     away: TeamProfile,
     norms: LeagueNorms,
     league: str,
-    odds: Mapping[str, Any] | None,
+    first_half: Mapping[str, Any] | None,
 ) -> list[Pattern]:
-    """A goal before half-time, from the Over 2.5 price (`first_half`). The
-    teams' first-half records are quoted but not counted: once the price is
-    known they add nothing."""
-    chance = first_half_chance(odds)
-    if chance is None or odds is None:
+    """A goal before half-time, from the teams', league's and meetings'
+    first-half records (`first_half.first_half_mark`)."""
+    if not first_half:
         return []
+    chance = float(first_half["chance"])
     norm = norms.rate("first_half_goal")
     score = _lift(chance, norm)
     if score <= 0:
         return []
+    (hc, hn), (ac, an) = first_half["home"], first_half["away"]
     detail = (
-        f"Over 2.5 goals is priced {float(odds['over_2_5']):.2f}, which puts a goal before "
-        f"half-time at about {_pct(chance)}, against {_avg(league, norm)}."
+        f"{_of(hc, hn)} of {_poss(home.name)} last games and {_of(ac, an)} of "
+        f"{_poss(away.name)} had a goal before half-time, against {_avg(league, norm)}."
     )
-    pair = _pair(home, away, "first_half_goal", norm, games="ht")
-    if pair is not None:
-        _, (hc, hn), (ac, an) = pair
-        detail += (
-            f" {_of(hc, hn)} of {_poss(home.name)} last games and {_of(ac, an)} of "
-            f"{_poss(away.name)} had one."
-        )
+    meetings = first_half.get("h2h")
+    if meetings:
+        detail += f" So did {_of(meetings[0], meetings[1])} of their last meetings."
+    detail += f" Matches with records like these had one about {_pct(chance)} of the time."
     return [
         Pattern(
             key="first_half_goal",
             tag="First-half goals",
             title="A goal before half-time looks likely.",
             detail=detail,
-            brief=f"Priced for goals: a first-half goal about {_pct(chance)}.",
+            brief=f"From their record: a first-half goal about {_pct(chance)}.",
             score=score,
         )
     ]
@@ -673,6 +669,7 @@ def match_patterns(
     h2h: Mapping[str, Any] | None = None,
     odds: Mapping[str, Any] | None = None,
     meetings: Sequence[PlayedGame] = (),
+    first_half: Mapping[str, Any] | None = None,
 ) -> list[Pattern]:
     """All patterns that sit above their league norm, strongest first.
 
@@ -683,7 +680,7 @@ def match_patterns(
         *_btts(home, away, norms, league, h2h),
         *_goals_line(home, away, norms, league, h2h),
         *_late(home, away, norms, league),
-        *_early(home, away, norms, league, odds),
+        *_early(home, away, norms, league, first_half),
         *_team_goals(home, away, norms, league),
         *_cards(home, away, norms, league),
         *_runs(home, away),

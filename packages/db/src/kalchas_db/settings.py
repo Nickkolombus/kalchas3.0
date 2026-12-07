@@ -96,6 +96,7 @@ _NEW_RULE_DEFAULTS: dict[str, Any] = {
     "post_alerts": True,
     "send_tips": True,
     "tips_min_price": None,
+    "board_min_pct": None,
 }
 _NEW_CONDITION_DEFAULTS: dict[str, Any] = {"offset": 0.0, "applies_to": "any"}
 
@@ -192,7 +193,7 @@ LIST_RULES = text(
            expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
            cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
            max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts,
-           send_tips, tips_min_price
+           send_tips, tips_min_price, board_min_pct
     FROM strategy_rules
     ORDER BY strategy_slot
     """
@@ -204,7 +205,7 @@ GET_RULE_FOR_UPDATE = text(
            expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
            cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
            max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts,
-           send_tips, tips_min_price
+           send_tips, tips_min_price, board_min_pct
     FROM strategy_rules
     WHERE strategy_slot = :slot
     FOR UPDATE
@@ -229,13 +230,14 @@ UPDATE_RULE = text(
         post_alerts = :post_alerts,
         send_tips = :send_tips,
         tips_min_price = :tips_min_price,
+        board_min_pct = :board_min_pct,
         updated_at = NOW()
     WHERE strategy_slot = :slot
     RETURNING strategy_slot, strategy_name, success_window_minutes,
               expiration_buffer_minutes, infinite_ttl, team_specific, enabled,
               cooldown_minutes, cooldown_bypass_delta, expire_at_half_end,
               max_fire_minute, max_fire_minute_1h, once_per_half, market, post_alerts,
-              send_tips, tips_min_price
+              send_tips, tips_min_price, board_min_pct
     """
 )
 
@@ -341,6 +343,16 @@ def replace_weights(dsn: str, strategy_key: str, values: dict[str, float]) -> No
         )
 
 
+BOARD_MIN_PCT = text("SELECT board_min_pct FROM strategy_rules WHERE strategy_slot = 9")
+
+
+def first_half_board_min(dsn: str) -> float | None:
+    """1H goal's "show on the board from" (%), None when blank."""
+    with sync_engine(dsn).connect() as conn:
+        value = conn.execute(BOARD_MIN_PCT).scalar()
+    return board_min_pct(value)
+
+
 def list_admin_rules(dsn: str) -> list[dict[str, Any]]:
     eng = sync_engine(dsn)
     with eng.connect() as conn:
@@ -363,6 +375,17 @@ def tips_min_price(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return round(price, 2) if price > 1.0 else None
+
+
+def board_min_pct(value: Any) -> float | None:
+    """1H goal's "show on the board from" (%), or None for the default
+    (`kalchas_core.watchlist.first_half.DEFAULT_BOARD_MIN`). Blank and 0 mean
+    the default; anything else is held to 1-99."""
+    try:
+        pct = float(value)
+    except (TypeError, ValueError):
+        return None
+    return round(min(max(pct, 1.0), 99.0), 1) if pct > 0 else None
 
 
 def update_admin_rule(dsn: str, slot: int, fields: dict[str, Any]) -> dict[str, Any] | None:
@@ -391,6 +414,7 @@ def update_admin_rule(dsn: str, slot: int, fields: dict[str, Any]) -> dict[str, 
         "post_alerts": bool(fields.get("post_alerts", True)),
         "send_tips": bool(fields.get("send_tips", True)),
         "tips_min_price": tips_min_price(fields.get("tips_min_price")),
+        "board_min_pct": board_min_pct(fields.get("board_min_pct")),
     }
     eng = sync_engine(dsn)
     with eng.begin() as conn:

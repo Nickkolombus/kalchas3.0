@@ -345,6 +345,15 @@ body {
   color: var(--muted);
 }
 
+.pick-tip .pick-tip-list {
+  margin: 0.35rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+
 .pick-tip .pick-tip-now {
   margin-top: 0.5rem;
   padding-top: 0.5rem;

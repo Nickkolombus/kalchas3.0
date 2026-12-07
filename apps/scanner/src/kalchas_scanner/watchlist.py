@@ -50,6 +50,7 @@ from kalchas_core.watchlist import (
     settle_page,
     team_shots,
 )
+from kalchas_core.watchlist.first_half import meetings_record
 from kalchas_football import FootballAPIClient, RateLimitBudgetExceeded
 
 logger = logging.getLogger("kalchas.scanner.watchlist")
@@ -375,10 +376,14 @@ class WatchlistBuilder:
             cached, home_team_id=home_id, away_team_id=away_id, home_team=home, away_team=away
         )
 
-    def _meetings(self, h2h: Mapping[str, Any] | None, home_id: int) -> list[PlayedGame]:
+    def _meetings(
+        self, h2h: Mapping[str, Any] | None, home_id: int, *, fetch: bool = True
+    ) -> list[PlayedGame]:
         """The last meetings with their detail (goal times, corners), from
-        the home side's point of view. Only for matches already standing
-        out: these back a match up, they don't make one."""
+        the home side's point of view. Fetched only for matches already
+        standing out: these back a match up, they don't make one. With
+        ``fetch=False`` only meetings already cached (for the first-half
+        goal chance, which every match gets)."""
         out: list[PlayedGame] = []
         for meeting in ((h2h or {}).get("fixtures") or [])[:MEETINGS_LOOKED_AT]:
             match_id = str(meeting.get("match_id") or "")
@@ -390,7 +395,7 @@ class WatchlistBuilder:
             except Exception:  # noqa: BLE001
                 block = None
             if block is None:
-                if self._meeting_calls <= 0:
+                if not fetch or self._meeting_calls <= 0:
                     continue
                 self._meeting_calls -= 1
                 try:
@@ -487,6 +492,7 @@ class WatchlistBuilder:
             home, home_source = self._profile(history, fx["home_team_id"], fx["home_team"])
             away, away_source = self._profile(history, fx["away_team_id"], fx["away_team"])
             h2h = self._h2h(fx)
+            known = self._meetings(h2h, int(fx["home_team_id"]), fetch=False)
             inputs: dict[str, Any] = {
                 "kickoff": kickoff_iso(fx, self.offset),
                 "home": home,
@@ -503,11 +509,15 @@ class WatchlistBuilder:
                     "home": self._shots(history, int(fx["home_team_id"]), home_source),
                     "away": self._shots(history, int(fx["away_team_id"]), away_source),
                 },
+                "first_half_h2h": meetings_record([g.first_half_goal for g in known]),
             }
             research = build_match_research(fx, **inputs)
             if research["watch"] != "quiet":
                 meetings = self._meetings(h2h, int(fx["home_team_id"]))
                 if meetings:
+                    inputs["first_half_h2h"] = meetings_record(
+                        [g.first_half_goal for g in meetings]
+                    )
                     research = build_match_research(fx, **inputs, meetings=meetings)
             research["day"] = day_str
             research["built_at"] = built_at
