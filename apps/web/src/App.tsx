@@ -116,6 +116,8 @@ export type LiveMatch = {
   last_10min?: WindowBlock | null;
   /** Comeback alert on this match: the ↺ tag on the trailing favourite. */
   comeback?: ComebackMark | null;
+  /** Live price of one more goal (Over goals + 0.5; by half-time in the 1st half). */
+  next_goal_price?: number | null;
 };
 
 type RecentAlert = {
@@ -149,6 +151,8 @@ type SweetSpot = {
   ht2_start: number;
   ht2_end: number;
   include_injury_time: boolean;
+  /** One more goal must pay at least this; 0 = clock windows only. */
+  min_next_goal_price: number;
 };
 type PresenceCountry = { code: string; count: number };
 type Presence = { count: number; countries: PresenceCountry[] };
@@ -198,6 +202,7 @@ const DEFAULT_SWEET_SPOT: SweetSpot = {
   ht2_start: 72,
   ht2_end: 88,
   include_injury_time: false,
+  min_next_goal_price: 1.84,
 };
 const TSLG_COOLDOWN = 10;
 const GOAL_HOLD_MS = 10000;
@@ -1498,15 +1503,21 @@ function isSecondHalfInjury(
   return (status || "").toUpperCase() === "2H" && minute > 90;
 }
 
+/** Same rule as kalchas_core.sweet_spot.in_sweet_spot: the next-goal price
+ * decides when there is one, the clock windows when there is not. */
 function inSweetSpot(match: LiveMatch, windows: SweetSpot): boolean {
   const status = (match.status_short || "").toUpperCase();
   if (status === "ET") return false;
-  if (
+  const injury =
     isFirstHalfInjury(match.minute, match.status_short, match.minute_display) ||
-    isSecondHalfInjury(match.minute, match.status_short, match.minute_display)
-  ) {
-    return windows.include_injury_time;
+    isSecondHalfInjury(match.minute, match.status_short, match.minute_display);
+  if (injury && !windows.include_injury_time) return false;
+  const minPrice = Number(windows.min_next_goal_price ?? 0);
+  const price = match.next_goal_price;
+  if (minPrice > 1 && typeof price === "number" && Number.isFinite(price)) {
+    return price >= minPrice;
   }
+  if (injury) return true;
   const minute = match.minute;
   return (
     (windows.ht1_start <= minute && minute <= windows.ht1_end) ||
@@ -1553,15 +1564,44 @@ function clockFace(
   return { label: `${minute}'`, phase };
 }
 
-function TimeCell({ match }: { match: LiveMatch }) {
+function TimeCell({ match, sweetSpot }: { match: LiveMatch; sweetSpot: SweetSpot }) {
   const display = stoppageDisplayFromEvents(match.minute_display, match);
   const face = clockFace(match.minute, match.status_short, display);
+  const band = (
+    <div className="band">
+      <div className="band-line time-min">{face.label}</div>
+      <div className="band-line time-phase">{face.phase}</div>
+    </div>
+  );
+  const price = match.next_goal_price;
+  const minPrice = Number(sweetSpot.min_next_goal_price ?? 0);
+  if (typeof price !== "number" || !Number.isFinite(price)) {
+    return <td className="col-time">{band}</td>;
+  }
+  const firstHalf = ["1H", "HT"].includes((match.status_short || "").toUpperCase());
+  const goals = match.score
+    .split("-")
+    .map((n) => Number(n))
+    .reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
+  const market = `Over ${goals + 0.5} ${firstHalf ? "by half-time" : "to full time"}`;
+  const verdict =
+    minPrice > 1
+      ? price >= minPrice
+        ? `In the sweet spot (from ${minPrice.toFixed(2)}).`
+        : `Sweet spot from ${minPrice.toFixed(2)}.`
+      : "";
   return (
     <td className="col-time">
-      <div className="band">
-        <div className="band-line time-min">{face.label}</div>
-        <div className="band-line time-phase">{face.phase}</div>
-      </div>
+      <HoverTip
+        title={`Next goal ${price.toFixed(2)}`}
+        body={
+          <p>
+            {market} pays {price.toFixed(2)}. {verdict}
+          </p>
+        }
+      >
+        {band}
+      </HoverTip>
     </td>
   );
 }
@@ -2878,7 +2918,7 @@ export function App() {
       const rows = Array.isArray(body.matches) ? body.matches : [];
       setMatches(rows);
       setRecentAlerts(body.recent_alerts || []);
-      if (body.sweet_spot) setSweetSpot(body.sweet_spot);
+      if (body.sweet_spot) setSweetSpot({ ...DEFAULT_SWEET_SPOT, ...body.sweet_spot });
       const margin = Number(body.board?.xg_margin);
       if (Number.isFinite(margin)) setXgMargin(margin);
       setPresence(body.presence || null);
@@ -3429,7 +3469,7 @@ export function App() {
                       scorer={celebrating ? flash?.side : null}
                     />
                   </td>
-                  <TimeCell match={m} />
+                  <TimeCell match={m} sweetSpot={sweetSpot} />
                   <OddsCell odds={m.odds} />
                   <KCell match={m} />
                   {STRAT_COLS.map((c) => (

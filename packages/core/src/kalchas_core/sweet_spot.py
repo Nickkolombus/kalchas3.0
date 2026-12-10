@@ -1,7 +1,14 @@
-"""Sweet-spot clock windows for the live board filter."""
+"""Sweet spot for the live board filter and the alert flag.
+
+A match is in the sweet spot when the live price for one more goal is at least
+``min_next_goal_price``: Over (goals so far + 0.5) by half-time in the first
+half, to full time in the second. With no fresh price (the feed misses about a
+fifth of matches) the clock windows decide, as they did before prices.
+"""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,6 +17,8 @@ DEFAULT_HT1_END = 44
 DEFAULT_HT2_START = 72
 DEFAULT_HT2_END = 88
 MINUTE_BOUNDS = (0, 130)
+DEFAULT_MIN_NEXT_GOAL_PRICE = 1.84
+MAX_NEXT_GOAL_PRICE = 20.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +28,8 @@ class SweetSpotWindows:
     ht2_start: int = DEFAULT_HT2_START
     ht2_end: int = DEFAULT_HT2_END
     include_injury_time: bool = False
+    min_next_goal_price: float = DEFAULT_MIN_NEXT_GOAL_PRICE
+    """0 turns the price rule off (clock windows only)."""
 
     @classmethod
     def from_mapping(cls, raw: dict[str, Any] | None = None) -> SweetSpotWindows:
@@ -29,15 +40,17 @@ class SweetSpotWindows:
             ht2_start=data.get("ht2_start", DEFAULT_HT2_START),
             ht2_end=data.get("ht2_end", DEFAULT_HT2_END),
             include_injury_time=bool(data.get("include_injury_time", False)),
+            min_next_goal_price=data.get("min_next_goal_price", DEFAULT_MIN_NEXT_GOAL_PRICE),
         )
 
-    def as_dict(self) -> dict[str, int | bool]:
+    def as_dict(self) -> dict[str, int | bool | float]:
         return {
             "ht1_start": self.ht1_start,
             "ht1_end": self.ht1_end,
             "ht2_start": self.ht2_start,
             "ht2_end": self.ht2_end,
             "include_injury_time": self.include_injury_time,
+            "min_next_goal_price": self.min_next_goal_price,
         }
 
 
@@ -49,6 +62,17 @@ def _clamp_minute(value: Any, default: int) -> int:
     return max(MINUTE_BOUNDS[0], min(MINUTE_BOUNDS[1], minute))
 
 
+def clamp_min_price(value: Any) -> float:
+    """0 (price rule off) or a decimal price between 1.01 and 20."""
+    try:
+        price = float(value)
+    except (TypeError, ValueError):
+        return DEFAULT_MIN_NEXT_GOAL_PRICE
+    if price != price or price <= 1.0:  # NaN, or off
+        return 0.0
+    return round(min(MAX_NEXT_GOAL_PRICE, price), 2)
+
+
 def normalize_windows(
     *,
     ht1_start: Any,
@@ -56,6 +80,7 @@ def normalize_windows(
     ht2_start: Any,
     ht2_end: Any,
     include_injury_time: bool,
+    min_next_goal_price: Any = DEFAULT_MIN_NEXT_GOAL_PRICE,
 ) -> SweetSpotWindows:
     first = sorted(
         (
@@ -75,7 +100,38 @@ def normalize_windows(
         ht2_start=second[0],
         ht2_end=second[1],
         include_injury_time=bool(include_injury_time),
+        min_next_goal_price=clamp_min_price(min_next_goal_price),
     )
+
+
+def _over_price(entry: Any) -> float | None:
+    """Over price from a line entry: ``{"over": x, ...}`` (alert payloads) or
+    ``[over, under]`` (stored minute prices)."""
+    if isinstance(entry, Mapping):
+        raw = entry.get("over")
+    elif isinstance(entry, (list, tuple)) and entry:
+        raw = entry[0]
+    else:
+        return None
+    try:
+        price = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return price if price > 1.0 else None
+
+
+def next_goal_price(odds: Any, *, goals: int, first_half: bool) -> float | None:
+    """Live price of one more goal: Over (goals so far + 0.5) by half-time in
+    the first half (``h1`` book), to full time otherwise (``ft`` book).
+
+    Reads both an alert's ``live_goal_odds`` and a stored minute's ``prices``.
+    """
+    if not isinstance(odds, Mapping):
+        return None
+    book = odds.get("h1" if first_half else "ft")
+    if not isinstance(book, Mapping):
+        return None
+    return _over_price(book.get(f"{int(goals) + 0.5:.1f}"))
 
 
 def _display_token(minute_display: str | None) -> str:
@@ -110,19 +166,25 @@ def in_sweet_spot(
     status_short: str | None = None,
     minute_display: str | None = None,
     windows: SweetSpotWindows | None = None,
+    next_goal_price: float | None = None,
 ) -> bool:
-    """True when the live clock sits in a configured half window.
+    """True when one more goal pays at least the minimum price, or, with no
+    price (or the price rule off), when the clock sits in a half window.
 
-    Injury time (45+x / 90+x) is outside the numeric windows unless
-    ``include_injury_time`` is on. Extra time is never a sweet-spot minute.
+    Injury time (45+x / 90+x) is out unless ``include_injury_time`` is on,
+    whatever the price. Extra time is never a sweet-spot minute.
     """
     settings = windows or SweetSpotWindows()
     if (status_short or "").upper() == "ET":
         return False
     first_injury = is_first_half_injury(minute, status_short, minute_display)
     second_injury = is_second_half_injury(minute, status_short, minute_display)
+    if (first_injury or second_injury) and not settings.include_injury_time:
+        return False
+    if settings.min_next_goal_price > 1.0 and next_goal_price is not None:
+        return float(next_goal_price) >= settings.min_next_goal_price
     if first_injury or second_injury:
-        return settings.include_injury_time
+        return True
     return (settings.ht1_start <= minute <= settings.ht1_end) or (
         settings.ht2_start <= minute <= settings.ht2_end
     )

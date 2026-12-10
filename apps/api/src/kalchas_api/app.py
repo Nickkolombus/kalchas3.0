@@ -9,6 +9,7 @@ import os
 import re
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -338,6 +339,9 @@ class LiveMatchRow(BaseModel):
     last_5min: WindowStatsOut | None = None
     last_10min: WindowStatsOut | None = None
     comeback: ComebackMarkOut | None = None
+    next_goal_price: float | None = None
+    """Live price of one more goal (Over goals + 0.5: by half-time in the first
+    half, to full time after). None without a fresh price at the current score."""
 
 
 class RecentAlertOut(BaseModel):
@@ -375,6 +379,9 @@ class SweetSpotOut(BaseModel):
     ht2_start: int = 72
     ht2_end: int = 88
     include_injury_time: bool = False
+    min_next_goal_price: float = 1.84
+    """One more goal must pay at least this; 0 = clock windows only.
+    Matches without a live price fall back to the windows."""
 
 
 class BoardDisplayOut(BaseModel):
@@ -838,6 +845,46 @@ def live(
     return payload.model_copy(update={"presence": _current_presence()})
 
 
+NEXT_GOAL_PRICE_MAX_AGE_SEC = 240
+"""Stored minute prices older than this (fetched_at) are not shown as live."""
+
+
+def _attach_next_goal_prices(dsn: str, matches: list[LiveMatchRow]) -> None:
+    """Set each live match's next-goal price from its latest stored minute
+    prices, when they are fresh and were saved at the current score."""
+    from kalchas_core.sweet_spot import next_goal_price
+    from kalchas_db.matches import latest_minute_prices_sync
+
+    try:
+        latest = latest_minute_prices_sync(dsn, [m.match_id for m in matches])
+    except Exception:
+        logger.exception("latest minute prices unavailable")
+        return
+    now = datetime.now(UTC)
+    for match in matches:
+        stored = latest.get(match.match_id)
+        if not stored:
+            continue
+        try:
+            fetched = datetime.fromisoformat(str(stored["prices"].get("t")))
+        except (TypeError, ValueError):
+            continue
+        if fetched.tzinfo is None:
+            fetched = fetched.replace(tzinfo=UTC)
+        if (now - fetched).total_seconds() > NEXT_GOAL_PRICE_MAX_AGE_SEC:
+            continue
+        try:
+            home, away = (int(x) for x in match.score.split("-"))
+        except (ValueError, AttributeError):
+            continue
+        if home + away != stored["goals"]:
+            continue
+        first_half = (match.status_short or "").upper() in {"1H", "HT"}
+        match.next_goal_price = next_goal_price(
+            stored["prices"], goals=home + away, first_half=first_half
+        )
+
+
 def _build_live_response() -> LiveResponse:
     dsn = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
     if not dsn:
@@ -879,6 +926,7 @@ def _build_live_response() -> LiveResponse:
             for row in rows
         ]
         _attach_comeback_marks(dsn, matches)
+        _attach_next_goal_prices(dsn, matches)
         try:
             evaluator = evaluator_from_rule_rows(list_strategy_rules(dsn))
         except Exception:  # noqa: BLE001 — rules table must not take down the board

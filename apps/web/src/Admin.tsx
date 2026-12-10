@@ -67,6 +67,8 @@ type SweetSpotConfig = {
   include_injury_time: boolean;
   /** xG must be at least this far above a team's goals to show in white on the board. */
   xg_margin: number;
+  /** One more goal must pay at least this; 0 = clock windows only. */
+  min_next_goal_price: number;
 };
 
 const DEFAULT_SWEET_SPOT: SweetSpotConfig = {
@@ -76,6 +78,7 @@ const DEFAULT_SWEET_SPOT: SweetSpotConfig = {
   ht2_end: 88,
   include_injury_time: false,
   xg_margin: 0,
+  min_next_goal_price: 1.84,
 };
 
 const DEFAULT_DISCORD: DiscordState = {
@@ -1292,6 +1295,9 @@ function SweetSpotCard({
   const second = halfCheck(value.ht2_start, value.ht2_end, 45, 90);
   const margin = Number(value.xg_margin ?? 0);
   const marginOk = Number.isFinite(margin) && margin >= 0 && margin <= 3;
+  const minPrice = Number(value.min_next_goal_price ?? 0);
+  const priceOn = Number.isFinite(minPrice) && minPrice > 1;
+  const priceOk = Number.isFinite(minPrice) && (minPrice === 0 || (minPrice > 1 && minPrice <= 20));
   const changes = (Object.keys(value) as (keyof SweetSpotConfig)[]).filter((k) => value[k] !== saved[k]).length;
   const set = (field: keyof SweetSpotConfig, raw: string) => onChange({ ...value, [field]: Number(raw) });
 
@@ -1363,7 +1369,32 @@ function SweetSpotCard({
       <article className="kit-card">
         <section className="adm-sec">
           <h3>Sweet spot t</h3>
-          <p>When Sweet spot t is on, the live board only shows matches whose clock is inside one of these two windows.</p>
+          <p>
+            When Sweet spot t is on, the live board only shows matches where one more goal pays at least this price:
+            Over the goals so far by half-time in the first half, to full time in the second. Matches with no live
+            goal price use the clock windows below instead. 0 uses the clock windows for every match.
+          </p>
+          <div className="adm-fields">
+            <Field
+              label="Next goal pays at least"
+              help={
+                priceOn
+                  ? `A 0-0 at 70′ shows once Over 0.5 is ${minPrice.toFixed(2)} or longer`
+                  : "Price rule off: the clock windows decide"
+              }
+              changed={value.min_next_goal_price !== saved.min_next_goal_price}
+            >
+              <input
+                type="number"
+                min={0}
+                max={20}
+                step={0.01}
+                className={priceOk ? "" : "is-bad"}
+                value={Number.isFinite(minPrice) ? minPrice : 0}
+                onChange={(e) => onChange({ ...value, min_next_goal_price: Number(e.target.value) })}
+              />
+            </Field>
+          </div>
           <div className="ss-line" aria-hidden="true">
             {segment(value.ht1_start, value.ht1_end, 0, first)}
             <div className="ss-ht">HT</div>
@@ -1412,8 +1443,9 @@ function SweetSpotCard({
       </article>
       {changes && !(first && second) ? <p className="kit-error">Fix the highlighted half before saving.</p> : null}
       {changes && !marginOk ? <p className="kit-error">The xG margin must be between 0 and 3.</p> : null}
+      {changes && !priceOk ? <p className="kit-error">The next-goal price must be 0 (off) or between 1.01 and 20.</p> : null}
       <SaveBar
-        count={first && second && marginOk ? changes : 0}
+        count={first && second && marginOk && priceOk ? changes : 0}
         busy={busy}
         note="The live board picks them up on its next refresh."
         onSave={onSave}

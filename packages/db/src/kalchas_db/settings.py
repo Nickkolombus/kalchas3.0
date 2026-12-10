@@ -534,7 +534,7 @@ GET_BOARD_SETTINGS = text(
     """
     SELECT sweet_spot_ht1_start, sweet_spot_ht1_end,
            sweet_spot_ht2_start, sweet_spot_ht2_end,
-           sweet_spot_include_injury, xg_margin
+           sweet_spot_include_injury, xg_margin, sweet_spot_min_price
     FROM board_settings
     WHERE id = 1
     """
@@ -550,6 +550,7 @@ UPSERT_BOARD_SETTINGS = text(
         sweet_spot_ht2_end,
         sweet_spot_include_injury,
         xg_margin,
+        sweet_spot_min_price,
         updated_at
     )
     VALUES (
@@ -560,6 +561,7 @@ UPSERT_BOARD_SETTINGS = text(
         :ht2_end,
         :include_injury_time,
         :xg_margin,
+        :min_next_goal_price,
         NOW()
     )
     ON CONFLICT (id) DO UPDATE SET
@@ -569,6 +571,7 @@ UPSERT_BOARD_SETTINGS = text(
         sweet_spot_ht2_end = EXCLUDED.sweet_spot_ht2_end,
         sweet_spot_include_injury = EXCLUDED.sweet_spot_include_injury,
         xg_margin = EXCLUDED.xg_margin,
+        sweet_spot_min_price = EXCLUDED.sweet_spot_min_price,
         updated_at = NOW()
     """
 )
@@ -596,6 +599,23 @@ def _clamp_xg_margin(value: Any) -> float:
     return round(max(0.0, min(XG_MARGIN_MAX, margin)), 2)
 
 
+SWEET_SPOT_MIN_PRICE_DEFAULT = 1.84
+"""One more goal must pay at least this for a match to be in the sweet spot."""
+SWEET_SPOT_MIN_PRICE_MAX = 20.0
+
+
+def _clamp_min_price(value: Any) -> float:
+    """0 (price rule off, clock windows only) or a decimal price 1.01-20.
+    Same rule as ``kalchas_core.sweet_spot.clamp_min_price``."""
+    try:
+        price = float(value)
+    except (TypeError, ValueError):
+        return SWEET_SPOT_MIN_PRICE_DEFAULT
+    if price != price or price <= 1.0:  # NaN, or off
+        return 0.0
+    return round(min(SWEET_SPOT_MIN_PRICE_MAX, price), 2)
+
+
 def normalize_board_settings(fields: dict[str, Any] | None = None) -> dict[str, Any]:
     data = fields or {}
     ht1 = sorted(
@@ -617,6 +637,9 @@ def normalize_board_settings(fields: dict[str, Any] | None = None) -> dict[str, 
         "ht2_end": ht2[1],
         "include_injury_time": bool(data.get("include_injury_time", False)),
         "xg_margin": _clamp_xg_margin(data.get("xg_margin", 0)),
+        "min_next_goal_price": _clamp_min_price(
+            data.get("min_next_goal_price", SWEET_SPOT_MIN_PRICE_DEFAULT)
+        ),
     }
 
 
@@ -635,6 +658,7 @@ def get_board_settings(dsn: str) -> dict[str, Any]:
             "ht2_end": row["sweet_spot_ht2_end"],
             "include_injury_time": row["sweet_spot_include_injury"],
             "xg_margin": row["xg_margin"],
+            "min_next_goal_price": row["sweet_spot_min_price"],
         }
     )
 

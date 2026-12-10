@@ -63,7 +63,49 @@ def test_live_empty_without_database(monkeypatch) -> None:
         "ht2_start": 72,
         "ht2_end": 88,
         "include_injury_time": False,
+        "min_next_goal_price": 1.84,
     }
+
+
+def test_next_goal_price_needs_fresh_prices_at_the_current_score(monkeypatch) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    import kalchas_db.matches as matches_db
+    from kalchas_api.app import LiveMatchRow, _attach_next_goal_prices
+
+    now = datetime.now(UTC)
+    fresh = (now - timedelta(seconds=60)).isoformat()
+    stale = (now - timedelta(minutes=10)).isoformat()
+
+    def row(match_id: str, score: str, status: str) -> LiveMatchRow:
+        return LiveMatchRow(
+            match_id=match_id,
+            home_team="H",
+            away_team="A",
+            minute=70,
+            score=score,
+            status_short=status,
+        )
+
+    rows = [
+        row("ft", "1-0", "2H"),
+        row("h1", "0-0", "1H"),
+        row("old", "1-0", "2H"),
+        row("goal", "2-0", "2H"),
+    ]
+    latest = {
+        "ft": {"minute": 70, "goals": 1, "prices": {"t": fresh, "ft": {"1.5": [1.95, 1.8]}}},
+        "h1": {
+            "minute": 30,
+            "goals": 0,
+            "prices": {"t": fresh, "h1": {"0.5": [2.1, 1.7]}, "ft": {"0.5": [1.2, 4.0]}},
+        },
+        "old": {"minute": 60, "goals": 1, "prices": {"t": stale, "ft": {"1.5": [1.95, 1.8]}}},
+        "goal": {"minute": 69, "goals": 1, "prices": {"t": fresh, "ft": {"2.5": [3.0, 1.3]}}},
+    }
+    monkeypatch.setattr(matches_db, "latest_minute_prices_sync", lambda dsn, ids: latest)
+    _attach_next_goal_prices("dsn", rows)
+    assert [r.next_goal_price for r in rows] == [1.95, 2.1, None, None]
 
 
 def test_scanner_status_unconfigured_without_database(monkeypatch) -> None:

@@ -262,6 +262,15 @@ LOAD_MINUTES_MANY = text(
     """
 ).bindparams(bindparam("ids", expanding=True))
 
+LATEST_MINUTE_PRICES = text(
+    """
+    SELECT DISTINCT ON (match_id) match_id, minute, home_goals, away_goals, prices
+    FROM match_minutes
+    WHERE match_id IN :ids AND prices IS NOT NULL
+    ORDER BY match_id, minute DESC
+    """
+).bindparams(bindparam("ids", expanding=True))
+
 LOAD_EVENTS_MANY = text(
     """
     SELECT match_id, event_type, minute, side, team, player_name, detail, payload
@@ -465,6 +474,30 @@ def load_match_histories_sync(
     out: dict[str, dict[str, dict[str, Any]]] = {match_id: {} for match_id in ids}
     for row in rows:
         out[str(row["match_id"])][str(row["minute"])] = _minute_block(row)
+    return out
+
+
+def latest_minute_prices_sync(dsn: str, match_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """Each match's most recent stored minute that carries live prices:
+    ``{match_id: {"minute", "goals", "prices"}}``. ``goals`` is the score total
+    when those prices were saved, so callers can drop prices from before a goal."""
+    ids = _unique_ids(match_ids)
+    if not ids:
+        return {}
+    eng = sync_engine(dsn)
+    with eng.connect() as conn:
+        rows = conn.execute(LATEST_MINUTE_PRICES, {"ids": ids}).mappings().all()
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        prices = row["prices"]
+        if isinstance(prices, str):
+            prices = json.loads(prices)
+        if isinstance(prices, dict):
+            out[str(row["match_id"])] = {
+                "minute": int(row["minute"]),
+                "goals": int(row["home_goals"]) + int(row["away_goals"]),
+                "prices": prices,
+            }
     return out
 
 

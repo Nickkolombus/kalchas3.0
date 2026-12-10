@@ -399,12 +399,14 @@ def sweet_spot_flag(
     status_short: str | None,
     minute_display: str | None = None,
     windows: SweetSpotWindows | None = None,
+    next_goal_price: float | None = None,
 ) -> bool:
     return in_sweet_spot(
         minute,
         status_short=status_short,
         minute_display=minute_display,
         windows=windows,
+        next_goal_price=next_goal_price,
     )
 
 

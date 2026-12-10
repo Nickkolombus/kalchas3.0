@@ -126,6 +126,8 @@ class VariousIn(BaseModel):
     include_injury_time: bool = False
     xg_margin: float = Field(0.0, ge=0, le=3)
     """xG must be at least this far above a team's goals to show in white on the board."""
+    min_next_goal_price: float = Field(1.84, ge=0, le=20)
+    """Sweet spot: one more goal must pay at least this (0 = clock windows only)."""
 
 
 class DiscordSettingsIn(BaseModel):

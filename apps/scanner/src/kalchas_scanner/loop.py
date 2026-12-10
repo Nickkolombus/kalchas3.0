@@ -56,7 +56,7 @@ from kalchas_core.runner import (
 from kalchas_core.strategies.delta_5min import last_5min_block
 from kalchas_core.strategies.delta_goal import FORM_WINDOW
 from kalchas_core.strategies.pressure_index import last_10min_block
-from kalchas_core.sweet_spot import SweetSpotWindows
+from kalchas_core.sweet_spot import SweetSpotWindows, next_goal_price
 from kalchas_core.weights import WeightSet
 from kalchas_football import (
     FootballAPIClient,
@@ -134,15 +134,7 @@ def fire_prices_from_rules(
 def line_price(odds: dict | None, *, goals: int, first_half: bool) -> float | None:
     """Live price of Over (goals so far + 0.5) in the current half, from the
     `_live_goal_odds` record (h1 / ft keyed "0.5", "1.5", ...)."""
-    book = (odds or {}).get("h1" if first_half else "ft")
-    if not isinstance(book, dict):
-        return None
-    entry = book.get(f"{goals + 0.5:.1f}")
-    try:
-        price = float((entry or {}).get("over"))
-    except (TypeError, ValueError):
-        return None
-    return price if price > 1.0 else None
+    return next_goal_price(odds, goals=goals, first_half=first_half)
 
 
 def _side_counts(block: dict | None, key: str) -> dict[str, int]:
@@ -970,6 +962,11 @@ class Scanner:
                     status_short=match.status_short,
                     minute_display=match.minute_display,
                     windows=self.sweet_spot,
+                    next_goal_price=line_price(
+                        goal_odds,
+                        goals=match.home_score + match.away_score,
+                        first_half=first_half,
+                    ),
                 ),
             }
             if goal_odds:
