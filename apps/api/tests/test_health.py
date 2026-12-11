@@ -105,7 +105,9 @@ def test_next_goal_price_needs_fresh_prices_at_the_current_score(monkeypatch) ->
     }
     monkeypatch.setattr(matches_db, "latest_minute_prices_sync", lambda dsn, ids: latest)
     _attach_next_goal_prices("dsn", rows)
-    assert [r.next_goal_price for r in rows] == [1.95, 2.1, None, None]
+    # without the margin: 1.95 / 1.8 -> 2.083, 2.1 / 1.7 -> 2.235
+    assert [r.next_goal_price for r in rows] == [2.083, 2.235, None, None]
+    assert [r.next_goal_book_price for r in rows] == [1.95, 2.1, None, None]
 
 
 def test_scanner_status_unconfigured_without_database(monkeypatch) -> None:

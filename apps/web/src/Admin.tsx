@@ -1371,8 +1371,9 @@ function SweetSpotCard({
           <h3>Sweet spot t</h3>
           <p>
             When Sweet spot t is on, the live board only shows matches where one more goal pays at least this price:
-            Over the goals so far by half-time in the first half, to full time in the second. Matches with no live
-            goal price use the clock windows below instead. 0 uses the clock windows for every match.
+            Over the goals so far by half-time in the first half, to full time in the second. The price is read
+            without the bookmaker's margin, so it is close to the exchange price. Matches with no live goal price
+            use the clock windows below instead. 0 uses the clock windows for every match.
           </p>
           <div className="adm-fields">
             <Field

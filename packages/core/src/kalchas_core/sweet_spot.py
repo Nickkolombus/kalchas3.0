@@ -2,8 +2,10 @@
 
 A match is in the sweet spot when the live price for one more goal is at least
 ``min_next_goal_price``: Over (goals so far + 0.5) by half-time in the first
-half, to full time in the second. With no fresh price (the feed misses about a
-fifth of matches) the clock windows decide, as they did before prices.
+half, to full time in the second. The price is taken without the bookmaker's
+margin (from the Over and Under prices together), so it reads like an exchange
+price; with only the Over price it is used as it is. With no fresh price (the
+feed misses about a fifth of matches) the clock windows decide.
 """
 
 from __future__ import annotations
@@ -104,15 +106,7 @@ def normalize_windows(
     )
 
 
-def _over_price(entry: Any) -> float | None:
-    """Over price from a line entry: ``{"over": x, ...}`` (alert payloads) or
-    ``[over, under]`` (stored minute prices)."""
-    if isinstance(entry, Mapping):
-        raw = entry.get("over")
-    elif isinstance(entry, (list, tuple)) and entry:
-        raw = entry[0]
-    else:
-        return None
+def _price(raw: Any) -> float | None:
     try:
         price = float(raw)
     except (TypeError, ValueError):
@@ -120,18 +114,56 @@ def _over_price(entry: Any) -> float | None:
     return price if price > 1.0 else None
 
 
-def next_goal_price(odds: Any, *, goals: int, first_half: bool) -> float | None:
-    """Live price of one more goal: Over (goals so far + 0.5) by half-time in
-    the first half (``h1`` book), to full time otherwise (``ft`` book).
+def _line_prices(entry: Any) -> tuple[float | None, float | None]:
+    """(over, under) from a line entry: ``{"over": x, "under": y}`` (alert
+    payloads) or ``[over, under]`` (stored minute prices)."""
+    if isinstance(entry, Mapping):
+        return _price(entry.get("over")), _price(entry.get("under"))
+    if isinstance(entry, (list, tuple)):
+        over = _price(entry[0]) if len(entry) > 0 else None
+        under = _price(entry[1]) if len(entry) > 1 else None
+        return over, under
+    return None, None
 
-    Reads both an alert's ``live_goal_odds`` and a stored minute's ``prices``.
-    """
+
+def _next_goal_line(
+    odds: Any, *, goals: int, first_half: bool
+) -> tuple[float | None, float | None]:
     if not isinstance(odds, Mapping):
-        return None
+        return None, None
     book = odds.get("h1" if first_half else "ft")
     if not isinstance(book, Mapping):
+        return None, None
+    return _line_prices(book.get(f"{int(goals) + 0.5:.1f}"))
+
+
+def next_goal_price(odds: Any, *, goals: int, first_half: bool) -> float | None:
+    """Bookmaker price of one more goal: Over (goals so far + 0.5) by half-time
+    in the first half (``h1`` book), to full time otherwise (``ft`` book).
+
+    Reads both an alert's ``live_goal_odds`` and a stored minute's ``prices``.
+    This is the price a bet is struck at (tips use it).
+    """
+    return _next_goal_line(odds, goals=goals, first_half=first_half)[0]
+
+
+def fair_price(over: float | None, under: float | None) -> float | None:
+    """Over price with the bookmaker's margin taken out, from both sides of
+    the line; the Over price as it is when the Under is missing."""
+    if over is None:
         return None
-    return _over_price(book.get(f"{int(goals) + 0.5:.1f}"))
+    if under is None:
+        return over
+    p_over = 1.0 / over
+    return round((p_over + 1.0 / under) / p_over, 3)
+
+
+def fair_next_goal_price(odds: Any, *, goals: int, first_half: bool) -> float | None:
+    """`next_goal_price` without the bookmaker's margin: what the sweet spot
+    compares, since it reads like an exchange price (1.83 / 1.83 on the feed
+    is 2.00 here, the exchange had 2.12)."""
+    over, under = _next_goal_line(odds, goals=goals, first_half=first_half)
+    return fair_price(over, under)
 
 
 def _display_token(minute_display: str | None) -> str:

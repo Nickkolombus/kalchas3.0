@@ -56,7 +56,7 @@ from kalchas_core.runner import (
 from kalchas_core.strategies.delta_5min import last_5min_block
 from kalchas_core.strategies.delta_goal import FORM_WINDOW
 from kalchas_core.strategies.pressure_index import last_10min_block
-from kalchas_core.sweet_spot import SweetSpotWindows, next_goal_price
+from kalchas_core.sweet_spot import SweetSpotWindows, fair_next_goal_price, next_goal_price
 from kalchas_core.weights import WeightSet
 from kalchas_football import (
     FootballAPIClient,
@@ -962,7 +962,7 @@ class Scanner:
                     status_short=match.status_short,
                     minute_display=match.minute_display,
                     windows=self.sweet_spot,
-                    next_goal_price=line_price(
+                    next_goal_price=fair_next_goal_price(
                         goal_odds,
                         goals=match.home_score + match.away_score,
                         first_half=first_half,

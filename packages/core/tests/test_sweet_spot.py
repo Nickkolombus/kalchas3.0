@@ -111,3 +111,22 @@ def test_min_price_is_clamped() -> None:
     assert SweetSpotWindows.from_mapping({"min_next_goal_price": 1}).min_next_goal_price == 0.0
     assert SweetSpotWindows.from_mapping({"min_next_goal_price": 99}).min_next_goal_price == 20.0
     assert SweetSpotWindows.from_mapping({}).min_next_goal_price == 1.84
+
+
+def test_fair_price_takes_the_margin_out() -> None:
+    from kalchas_core.sweet_spot import fair_next_goal_price, fair_price
+
+    # U. De Chile v Coquimbo at 74': Over/Under 3.5 at 1.833 / 1.833 on the feed
+    assert fair_price(1.833, 1.833) == 2.0
+    assert fair_price(1.8, 1.909) == 1.943
+    assert fair_price(1.9, None) == 1.9
+    assert fair_price(None, 1.9) is None
+    stored = {"ft": {"3.5": [1.833, 1.833]}}
+    alert = {"ft": {"3.5": {"over": 1.833, "under": 1.833}}}
+    assert fair_next_goal_price(stored, goals=3, first_half=False) == 2.0
+    assert fair_next_goal_price(alert, goals=3, first_half=False) == 2.0
+    # the bookmaker price stays available for bets
+    assert next_goal_price(stored, goals=3, first_half=False) == 1.833
+    windows = SweetSpotWindows()
+    assert not in_sweet_spot(74, windows=windows, next_goal_price=1.833)
+    assert in_sweet_spot(74, windows=windows, next_goal_price=2.0)

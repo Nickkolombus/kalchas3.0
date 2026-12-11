@@ -116,8 +116,11 @@ export type LiveMatch = {
   last_10min?: WindowBlock | null;
   /** Comeback alert on this match: the ↺ tag on the trailing favourite. */
   comeback?: ComebackMark | null;
-  /** Live price of one more goal (Over goals + 0.5; by half-time in the 1st half). */
+  /** Live price of one more goal (Over goals + 0.5; by half-time in the 1st half),
+   * without the bookmaker's margin: what the sweet spot compares. */
   next_goal_price?: number | null;
+  /** The same Over price as the bookmaker quotes it. */
+  next_goal_book_price?: number | null;
 };
 
 type RecentAlert = {
@@ -1584,6 +1587,11 @@ function TimeCell({ match, sweetSpot }: { match: LiveMatch; sweetSpot: SweetSpot
     .map((n) => Number(n))
     .reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
   const market = `Over ${goals + 0.5} ${firstHalf ? "by half-time" : "to full time"}`;
+  const book = match.next_goal_book_price;
+  const priced =
+    typeof book === "number" && Number.isFinite(book) && Math.abs(book - price) >= 0.005
+      ? `${price.toFixed(2)} without the bookmaker's margin (bookmaker ${book.toFixed(2)})`
+      : price.toFixed(2);
   const verdict =
     minPrice > 1
       ? price >= minPrice
@@ -1596,7 +1604,7 @@ function TimeCell({ match, sweetSpot }: { match: LiveMatch; sweetSpot: SweetSpot
         title={`Next goal ${price.toFixed(2)}`}
         body={
           <p>
-            {market} pays {price.toFixed(2)}. {verdict}
+            {market}: {priced}. {verdict}
           </p>
         }
       >

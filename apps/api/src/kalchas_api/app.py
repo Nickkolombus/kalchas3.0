@@ -341,7 +341,10 @@ class LiveMatchRow(BaseModel):
     comeback: ComebackMarkOut | None = None
     next_goal_price: float | None = None
     """Live price of one more goal (Over goals + 0.5: by half-time in the first
-    half, to full time after). None without a fresh price at the current score."""
+    half, to full time after), without the bookmaker's margin: what the sweet
+    spot compares. None without a fresh price at the current score."""
+    next_goal_book_price: float | None = None
+    """The same Over price as the bookmaker quotes it (margin included)."""
 
 
 class RecentAlertOut(BaseModel):
@@ -852,7 +855,7 @@ NEXT_GOAL_PRICE_MAX_AGE_SEC = 240
 def _attach_next_goal_prices(dsn: str, matches: list[LiveMatchRow]) -> None:
     """Set each live match's next-goal price from its latest stored minute
     prices, when they are fresh and were saved at the current score."""
-    from kalchas_core.sweet_spot import next_goal_price
+    from kalchas_core.sweet_spot import fair_next_goal_price, next_goal_price
     from kalchas_db.matches import latest_minute_prices_sync
 
     try:
@@ -880,9 +883,9 @@ def _attach_next_goal_prices(dsn: str, matches: list[LiveMatchRow]) -> None:
         if home + away != stored["goals"]:
             continue
         first_half = (match.status_short or "").upper() in {"1H", "HT"}
-        match.next_goal_price = next_goal_price(
-            stored["prices"], goals=home + away, first_half=first_half
-        )
+        prices, goals = stored["prices"], home + away
+        match.next_goal_price = fair_next_goal_price(prices, goals=goals, first_half=first_half)
+        match.next_goal_book_price = next_goal_price(prices, goals=goals, first_half=first_half)
 
 
 def _build_live_response() -> LiveResponse:
