@@ -3280,3 +3280,198 @@ body {
   letter-spacing: 0.02em;
   color: var(--muted);
 }
+
+/* ---------- Own filters: saved conditions in the filter bar ---------- */
+
+.cf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.cf-edit {
+  display: inline-grid;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.cf-edit:hover,
+.cf-chip.is-editing .cf-edit {
+  color: var(--accent);
+}
+
+.cf-add {
+  border: 1px dashed var(--border);
+  border-radius: 0.3rem;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.22rem 0.55rem;
+  cursor: pointer;
+}
+
+.cf-add:hover,
+.cf-add[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.cf-editor {
+  flex: 0 0 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 0.2rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 0.4rem;
+  background: var(--surface);
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+
+.cf-editor-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+}
+
+.cf-name {
+  min-width: 15rem;
+}
+
+.cf-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cf-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.cf-row select,
+.cf-num {
+  border: 1px solid var(--border);
+  border-radius: 0.3rem;
+  background: var(--bg-000000-16);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.32rem 0.45rem;
+}
+
+.cf-row select option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.cf-row select:focus,
+.cf-num:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+}
+
+.cf-num {
+  width: 4.5rem;
+  font-family: var(--font-mono);
+}
+
+.cf-num.is-bad {
+  border-color: #e0685a;
+}
+
+.cf-remove {
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 0;
+  border-radius: 0.3rem;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cf-remove:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.cf-remove:disabled {
+  visibility: hidden;
+}
+
+.cf-more {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0;
+  cursor: pointer;
+}
+
+.cf-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+}
+
+.cf-count {
+  margin-right: auto;
+}
+
+.cf-count b {
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+
+.cf-delete {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  padding: 0.3rem 0.4rem;
+  cursor: pointer;
+}
+
+.cf-delete:hover {
+  color: #e0685a;
+}
+
+.cf-save {
+  border: 1px solid var(--accent);
+  border-radius: 0.3rem;
+  background: var(--accent);
+  color: var(--bg);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.3rem 0.75rem;
+  cursor: pointer;
+}
+
+.cf-save:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

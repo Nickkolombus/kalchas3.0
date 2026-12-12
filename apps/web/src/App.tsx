@@ -38,6 +38,16 @@ import { TelegramIcon, ThemeToggle } from "./ThemeToggle";
 import { useGoalAlerts } from "./goalAlerts";
 import kalchasMark from "./assets/kalchas-mark.png";
 import { BrandIdentity } from "./BrandHero";
+import { CustomFilterChips, CustomFilterEditor, presetSummary } from "./CustomFilters";
+import {
+  PRESETS_KEY,
+  meetsPreset,
+  parsePresets,
+  type Condition,
+  type FieldKey,
+  type FilterPreset,
+  type FilterRow,
+} from "./boardFilters";
 
 const TELEGRAM_FREE_JOIN_URL = "https://t.me/Kalchas_Tips_Free";
 
@@ -645,6 +655,49 @@ function isMatchStatless(m: LiveMatch): boolean {
     const line = lines[key];
     return Number(line?.home || 0) > 0 || Number(line?.away || 0) > 0;
   });
+}
+
+/** Per-team columns a custom filter can read, and where each one lives on the match. */
+const FILTER_STRAT_KEYS: [FieldKey, string][] = [
+  ["urg", "rule_of_three"],
+  ["d5", "delta_5min"],
+  ["d10", "pressure_index"],
+  ["fbar", "delta_goal"],
+];
+const FILTER_STAT_KEYS: [FieldKey, string][] = [
+  ["xg", "xg"],
+  ["sot", "shots_on_target"],
+  ["soff", "shots_off_target"],
+  ["att", "attacks"],
+  ["da", "dangerous_attacks"],
+  ["crn", "corners"],
+  ["pos", "possession"],
+  ["yc", "yellow_cards"],
+  ["rc", "red_cards"],
+];
+
+function finiteOrNull(v: unknown): number | null {
+  if (v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** The numbers a custom filter reads from one match, as the board shows them. */
+function filterRow(m: LiveMatch): FilterRow {
+  const [home, away] = parseScore(m.score);
+  const sides: FilterRow["sides"] = { goals: { home, away } };
+  for (const [field, key] of FILTER_STRAT_KEYS) {
+    const teams = m.strategy_status?.[key]?.teams;
+    sides[field] = { home: finiteOrNull(teams?.home?.value), away: finiteOrNull(teams?.away?.value) };
+  }
+  for (const [field, key] of FILTER_STAT_KEYS) {
+    const line = m.stat_lines?.[key];
+    sides[field] = { home: finiteOrNull(line?.home), away: finiteOrNull(line?.away) };
+  }
+  // A team that has not scored yet has gone the whole match without a goal.
+  const t = tslgMinutes(m);
+  sides.tslg = { home: t.home ?? m.minute, away: t.away ?? m.minute };
+  return { minute: m.minute, k: matchK(m), sides };
 }
 
 function compareMatches(
@@ -2898,6 +2951,36 @@ export function App() {
   const [hideTslgUnder10, setHideTslgUnder10] = useState(true);
   const [sweetSpotOnly, setSweetSpotOnly] = useState(false);
   const [sweetSpot, setSweetSpot] = useState<SweetSpot>(DEFAULT_SWEET_SPOT);
+  const [presets, setPresets] = useState<FilterPreset[]>(() => {
+    try {
+      return parsePresets(localStorage.getItem(PRESETS_KEY));
+    } catch {
+      return [];
+    }
+  });
+  /** The filter open in the editor: a preset id, "new", or none. */
+  const [editingFilter, setEditingFilter] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      localStorage.setItem(PRESETS_KEY, JSON.stringify(presets));
+    } catch {
+      // Private mode or a full store: the filters still work until reload.
+    }
+  }, [presets]);
+  const togglePreset = (id: string, on: boolean) =>
+    setPresets((prev) => prev.map((p) => (p.id === id ? { ...p, on } : p)));
+  const savePreset = (preset: FilterPreset) => {
+    setPresets((prev) =>
+      prev.some((p) => p.id === preset.id)
+        ? prev.map((p) => (p.id === preset.id ? preset : p))
+        : [...prev, preset],
+    );
+    setEditingFilter(null);
+  };
+  const deletePreset = (id: string) => {
+    setPresets((prev) => prev.filter((p) => p.id !== id));
+    setEditingFilter(null);
+  };
   const [xgMargin, setXgMargin] = useState(0);
   const [presence, setPresence] = useState<Presence | null>(null);
   const [visitor] = useState<string>(() => visitorId());
@@ -3006,7 +3089,8 @@ export function App() {
     }
   };
 
-  const display = useMemo(() => {
+  /** The board after the built-in checkboxes and search, before own filters and sorting. */
+  const boardBase = useMemo(() => {
     let base = matches;
     const query = search.trim().toLowerCase();
     if (query) {
@@ -3044,12 +3128,7 @@ export function App() {
     if (sweetSpotOnly) {
       base = base.filter((m) => inSweetSpot(m, sweetSpot));
     }
-    return [...base].sort((a, b) => {
-      const af = favorites.has(a.match_id) ? 1 : 0;
-      const bf = favorites.has(b.match_id) ? 1 : 0;
-      if (af !== bf) return bf - af;
-      return compareMatches(a, b, sortKey, sortDir);
-    });
+    return base;
   }, [
     matches,
     search,
@@ -3058,13 +3137,42 @@ export function App() {
     hideHalfTimers,
     hideStatless,
     favorites,
-    sortKey,
-    sortDir,
     hideTslgUnder10,
     sweetSpotOnly,
     sweetSpot,
     goalFlashes,
   ]);
+
+  const display = useMemo(() => {
+    let base = boardBase;
+    const ownFilters = presets.filter((p) => p.on && p.conditions.length);
+    if (ownFilters.length) {
+      base = base.filter((m) => {
+        const row = filterRow(m);
+        return ownFilters.every((p) => meetsPreset(row, p));
+      });
+    }
+    return [...base].sort((a, b) => {
+      const af = favorites.has(a.match_id) ? 1 : 0;
+      const bf = favorites.has(b.match_id) ? 1 : 0;
+      if (af !== bf) return bf - af;
+      return compareMatches(a, b, sortKey, sortDir);
+    });
+  }, [boardBase, presets, favorites, sortKey, sortDir]);
+
+  /**
+   * For the filter editor: of the matches the board would show without the filter
+   * being edited, how many pass its draft conditions. Matches what Save shows.
+   */
+  const countPassing = useCallback(
+    (conditions: Condition[]): [number, number] => {
+      const others = presets.filter((p) => p.on && p.conditions.length && p.id !== editingFilter);
+      const draft: FilterPreset = { id: "draft", name: "", on: true, conditions };
+      const rows = boardBase.map(filterRow).filter((row) => others.every((p) => meetsPreset(row, p)));
+      return [rows.filter((row) => meetsPreset(row, draft)).length, rows.length];
+    },
+    [boardBase, presets, editingFilter],
+  );
 
   // The open match: a live one from the feed (even when the board's filters
   // hide it), or, for a signal card whose match has finished and left the
@@ -3154,6 +3262,13 @@ export function App() {
             { label: "Halftimers", group: "hide", on: hideHalfTimers, set: setHideHalfTimers },
             { label: "Statless", hint: "No live stats from the provider", group: "hide", on: hideStatless, set: setHideStatless },
             { label: `TSLG under ${TSLG_COOLDOWN}′`, hint: "Alerts stay quiet after a goal", group: "hide", on: hideTslgUnder10, set: setHideTslgUnder10 },
+            ...presets.map((p) => ({
+              label: p.name,
+              hint: presetSummary(p),
+              group: "show" as const,
+              on: p.on,
+              set: (next: boolean) => togglePreset(p.id, next),
+            })),
           ]}
           search={search}
           setSearch={setSearch}
@@ -3247,11 +3362,28 @@ export function App() {
               />
               Sweet spot
             </label>
+            <CustomFilterChips
+              presets={presets}
+              onToggle={togglePreset}
+              onEdit={(id) => setEditingFilter((cur) => (cur === id ? null : id))}
+              onNew={() => setEditingFilter((cur) => (cur === "new" ? null : "new"))}
+              editingId={editingFilter}
+            />
             <BoardSearch
               value={search}
               onChange={setSearch}
               locked={selected != null}
             />
+            {editingFilter ? (
+              <CustomFilterEditor
+                key={editingFilter}
+                preset={presets.find((p) => p.id === editingFilter) ?? null}
+                countPassing={countPassing}
+                onSave={savePreset}
+                onDelete={deletePreset}
+                onClose={() => setEditingFilter(null)}
+              />
+            ) : null}
           </div>
         </div>
 
