@@ -1166,6 +1166,10 @@ class Scanner:
                 bypass = row.get("cooldown_bypass_delta")
                 if slot == 4 and bypass is not None and float(bypass) <= 1.0:
                     bypass = None
+                elif bypass is not None and float(bypass) <= 0:
+                    # Admin shows an empty bypass as 0: a rise of 0 would
+                    # re-fire every minute, so 0 means off.
+                    bypass = None
                 elif bypass is not None:
                     bypass = float(bypass)
                 else:

@@ -118,3 +118,20 @@ def test_latest_alert_wins() -> None:
     blocked = book.decide("m", 1, 45, 1.2, team="home", first_half=True)
     assert blocked.blocked_by == "S1_COOLDOWN"
     assert blocked.next_allowed_minute == 50
+
+
+@pytest.mark.parametrize("stored", [None, 0.0])
+def test_pressure_index_has_no_bypass(recent, monkeypatch, stored) -> None:
+    """Δ10′ (slot 2): one more shot inside the cooldown is not a new alert."""
+    rule = dict(_bundle("")["rules"][0], strategy_slot=2, once_per_half=False)
+    rule["cooldown_bypass_delta"] = stored
+    monkeypatch.setattr(settings_db, "load_runtime_bundle", lambda dsn: {"rules": [rule]})
+    scanner = Scanner(client=object())
+    scanner._refresh_tuning()
+
+    assert scanner.cooldown.rules_for(2).value_delta_threshold is None
+    first = scanner.cooldown.decide("m9", 2, 60, 81.0, team="home", first_half=False)
+    assert first.can_send
+    scanner.cooldown.confirm(first.cooldown_key)
+    again = scanner.cooldown.decide("m9", 2, 62, 92.0, team="home", first_half=False)
+    assert not again.can_send

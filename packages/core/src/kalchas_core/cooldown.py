@@ -33,11 +33,14 @@ every such turn and went silent; it now fires alongside them and does not
 take a turn away from them either."""
 DEFAULT_BYPASS_DELTA: Mapping[int, float] = {
     1: 0.5,
-    2: 10.0,
     7: 5.0,
 }
 """No entry for slot 3: Form Bar's gap grows by a fraction of a goal per
-minute, so a value-rise bypass inside a cooldown would never trigger."""
+minute, so a value-rise bypass inside a cooldown would never trigger.
+
+No entry for slot 2 either: since Δ10′ became IPT's PI 1 (10 points a shot),
+any bypass of a shot or two re-fired the same team's bet a minute or two later
+(8 of 31 alerts, 6-12 Dec 2026)."""
 
 
 @dataclass(frozen=True, slots=True)
