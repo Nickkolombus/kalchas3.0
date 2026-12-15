@@ -47,6 +47,10 @@ CONDITION_METRICS: tuple[tuple[str, str], ...] = (
     ("yellow_cards", "YC"),
     ("red_cards", "RC"),
     ("goals", "Goals"),
+    # Goals in the match when this side is ahead, else 0. "< 3" blocks a team
+    # that already leads an open game (2-1, 3-0, 3-1...) but not 1-0 or 2-0.
+    # Rows only AND together, so this one metric carries "ahead and 3+ goals".
+    ("goals_when_ahead", "Match goals if ahead"),
     ("kickoff_odds", "Kickoff odds"),
     ("live_odds", "Live odds"),
     # 0-100: chance the side scores before full time (kalchas_core.chance).

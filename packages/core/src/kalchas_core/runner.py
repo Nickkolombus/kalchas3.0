@@ -158,6 +158,7 @@ def _condition_match(
 
     def _side(side: Side, index: int) -> dict[str, float | None]:
         team = snap.team(side) if snap is not None else None
+        own, opp = (home_goals, away_goals) if side is Side.HOME else (away_goals, home_goals)
         return {
             "rule_of_three": float(ro3.team(side).unrealised_goals) if ro3 is not None else 0.0,
             "pressure_index": float(pi.team(side).pressure) if pi is not None else 0.0,
@@ -175,6 +176,7 @@ def _condition_match(
             "yellow_cards": float(yellow[index]),
             "red_cards": float(red[index]),
             "goals": float(home_goals if side is Side.HOME else away_goals),
+            "goals_when_ahead": float(own + opp) if own > opp else 0.0,
             "kickoff_odds": home_odds if side is Side.HOME else away_odds,
             "live_odds": live_home_odds if side is Side.HOME else live_away_odds,
             "chance": _chance(side),
