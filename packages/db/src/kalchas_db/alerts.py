@@ -536,3 +536,29 @@ def alert_record_by_league_sync(dsn: str, *, since: datetime) -> list[dict[str, 
     with eng.connect() as conn:
         rows = conn.execute(ALERT_RECORD_BY_LEAGUE, {"since": since}).mappings().all()
     return [dict(row) for row in rows]
+
+
+LEAGUE_RATING_ROWS = text(
+    f"""
+    SELECT COALESCE(a.payload->>'country', '') AS country,
+           COALESCE(a.payload->>'league', '') AS league,
+           a.match_id,
+           count(*) FILTER (WHERE {RESULT_STATE} = 'Confirmed')::int AS landed,
+           count(*) FILTER (WHERE {RESULT_STATE} IN ('Confirmed', 'Expired'))::int AS settled
+    FROM alerts a
+    JOIN alert_outcomes o ON o.alert_id = a.id
+    WHERE a.created_at >= :since
+      AND a.delivery_status IS DISTINCT FROM 'silent'
+    GROUP BY 1, 2, 3
+    """  # noqa: S608
+)
+
+
+def league_rating_rows_sync(dsn: str, *, since: datetime) -> list[dict[str, Any]]:
+    """Sent alerts since `since`, landed and settled per (country, league, match):
+    the input of `kalchas_core.league_rating.build_ratings`. Voids are left out
+    of both counts; silent alerts were never shown, so they don't count."""
+    eng = sync_engine(dsn)
+    with eng.connect() as conn:
+        rows = conn.execute(LEAGUE_RATING_ROWS, {"since": since}).mappings().all()
+    return [dict(row) for row in rows]

@@ -297,6 +297,18 @@ class WindowStatsOut(BaseModel):
     corners: SideValue = Field(default_factory=SideValue)
 
 
+class LeagueRatingOut(BaseModel):
+    """How often our alerts landed in this league over the last `days` days.
+    Only sent for a league with stars (see kalchas_core.league_rating)."""
+
+    stars: int
+    landed: int
+    settled: int
+    matches: int
+    pct: int
+    days: int
+
+
 class ComebackMarkOut(BaseModel):
     """A Comeback alert on this match, for the board's ↺ tag."""
 
@@ -345,6 +357,8 @@ class LiveMatchRow(BaseModel):
     spot compares. None without a fresh price at the current score."""
     next_goal_book_price: float | None = None
     """The same Over price as the bookmaker quotes it (margin included)."""
+    league_rating: LeagueRatingOut | None = None
+    """Star rating of the league from our last 30 days; None when unrated."""
 
 
 class RecentAlertOut(BaseModel):
@@ -848,6 +862,23 @@ def live(
     return payload.model_copy(update={"presence": _current_presence()})
 
 
+_league_ratings: Any = None
+
+
+def _attach_league_ratings(dsn: str, matches: list[LiveMatchRow]) -> None:
+    """Stars over the league flag: rebuilt from the alerts every 15 minutes."""
+    global _league_ratings
+    from kalchas_core.league_rating import RatingCache
+    from kalchas_db.alerts import league_rating_rows_sync
+
+    if _league_ratings is None:
+        _league_ratings = RatingCache(lambda since: league_rating_rows_sync(dsn, since=since))
+    for match in matches:
+        rating = _league_ratings.get(match.country_name, match.league)
+        if rating is not None:
+            match.league_rating = LeagueRatingOut(**rating.as_dict())
+
+
 NEXT_GOAL_PRICE_MAX_AGE_SEC = 240
 """Stored minute prices older than this (fetched_at) are not shown as live."""
 
@@ -930,6 +961,7 @@ def _build_live_response() -> LiveResponse:
         ]
         _attach_comeback_marks(dsn, matches)
         _attach_next_goal_prices(dsn, matches)
+        _attach_league_ratings(dsn, matches)
         try:
             evaluator = evaluator_from_rule_rows(list_strategy_rules(dsn))
         except Exception:  # noqa: BLE001 — rules table must not take down the board

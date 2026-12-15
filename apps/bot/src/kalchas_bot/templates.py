@@ -42,6 +42,7 @@ from kalchas_bot.format import (
     format_outcome_html,
     goal_blocks,
     lead_key,
+    league_label,
     miss_blocks,
     ordered_rows,
     stat_parts,
@@ -593,7 +594,7 @@ def alert_values(rows: Sequence[Mapping[str, Any]], *, with_score: bool = False)
     values: dict[str, str] = {
         "home": _esc(home),
         "away": _esc(away),
-        "league": _esc(payload.get("league")),
+        "league": league_label(payload),
         "country": _esc(payload.get("country")),
         "minute": f"{minute}′" if minute else "",
         "score": _esc(str(first.get("score") or payload.get("score") or "").replace("–", "-")),

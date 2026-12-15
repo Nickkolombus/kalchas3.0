@@ -544,3 +544,18 @@ def test_form_bar_no_goal_reply_uses_full_name():
         }
     )
     assert text == "No goal arrived within 20′\n<b>Form Bar</b> for <b>Home</b>"
+
+
+def test_rated_league_shows_its_stars_beside_the_league() -> None:
+    row = _delta5_row()
+    row["payload"] = {**row["payload"], "league_rating": {"stars": 4, "landed": 10, "settled": 11}}
+    assert "<i>Primera B ★★★★</i>" in format_alert_html(row)
+    assert "★" not in format_alert_html(_delta5_row())
+
+
+def test_league_stars_reach_the_template_league_tag() -> None:
+    from kalchas_bot.templates import alert_values
+
+    row = _delta5_row()
+    row["payload"] = {**row["payload"], "league_rating": {"stars": 5}}
+    assert alert_values([row])["league"] == "Primera B ★★★★★"

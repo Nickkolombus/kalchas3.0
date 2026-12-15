@@ -174,12 +174,16 @@ export function HoverTip({
   children,
   cardClass,
   anchorClass,
+  tapToOpen,
 }: {
   title?: string;
   body: ReactNode;
   children: ReactNode;
   cardClass?: string;
   anchorClass?: string;
+  /** A tap (phones have no hover) opens or shuts the card at once, and the
+   * tap goes no further, so a row or card under it does not open too. */
+  tapToOpen?: boolean;
 }) {
   const anchorRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -299,6 +303,15 @@ export function HoverTip({
         clearTimer();
         setOpen(false);
       }}
+      onClick={
+        tapToOpen
+          ? (event) => {
+              event.stopPropagation();
+              clearTimer();
+              setOpen((was) => !was);
+            }
+          : undefined
+      }
     >
       {children}
       {open

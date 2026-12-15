@@ -131,6 +131,18 @@ export type LiveMatch = {
   next_goal_price?: number | null;
   /** The same Over price as the bookmaker quotes it. */
   next_goal_book_price?: number | null;
+  /** How often our alerts landed in this league over the last `days` days;
+   * only sent for a league with stars (3 from 80%, 4 from 90%, 5 from 95%). */
+  league_rating?: LeagueRating | null;
+};
+
+type LeagueRating = {
+  stars: number;
+  landed: number;
+  settled: number;
+  matches: number;
+  pct: number;
+  days: number;
 };
 
 type RecentAlert = {
@@ -801,20 +813,67 @@ function SortTh({
   );
 }
 
+/** Gold stars for a league whose alerts landed 80%+ of the time lately, with
+ * the record on hover (a tap on phones). Unrated leagues show nothing. */
+function LeagueStars({
+  league,
+  rating,
+}: {
+  league?: string | null;
+  rating?: LeagueRating | null;
+}) {
+  if (!rating || rating.stars < 1) return null;
+  const name = (league || "This league").split(" - ")[0];
+  const label = `${rating.stars} stars: ${rating.landed} of ${rating.settled} alerts landed in the last ${rating.days} days`;
+  return (
+    <HoverTip
+      tapToOpen
+      anchorClass="league-stars-anchor"
+      cardClass="hover-card-league"
+      title={`${name} · last ${rating.days} days`}
+      body={
+        <>
+          <p className="league-stars-big">
+            {rating.landed} of {rating.settled} alerts landed ({rating.pct}%)
+          </p>
+          <p>
+            Across {rating.matches} matches. Landed means the goal the alert called for came in time.
+          </p>
+          <p className="muted">
+            ★★★★★ 95%+ · ★★★★ 90%+ · ★★★ 80%+. A league needs 8 alerts from 4
+            matches to be rated.
+          </p>
+        </>
+      }
+    >
+      <span className="league-stars" role="img" aria-label={label}>
+        {"★".repeat(Math.min(5, rating.stars))}
+      </span>
+    </HoverTip>
+  );
+}
+
 function LeagueCell({
   league,
   countryCode,
   countryLogo,
+  rating,
 }: {
   league?: string | null;
   countryCode?: string | null;
   countryLogo?: string | null;
+  rating?: LeagueRating | null;
 }) {
   const [flagFailed, setFlagFailed] = useState(false);
   const src = countryLogo || flagCdnUrl(countryCode);
   return (
     <td className="col-league">
       <div className="band">
+        {rating && rating.stars > 0 ? (
+          <div className="band-line">
+            <LeagueStars league={league} rating={rating} />
+          </div>
+        ) : null}
         <div className="band-line">
           {src && !flagFailed ? (
             <img
@@ -2402,6 +2461,7 @@ function MobileRow({
     >
       <div className="m-match">
         <div className="m-when">
+          <LeagueStars league={match.league} rating={match.league_rating} />
           <MobileFlag match={match} />
           <span className="m-min">{mobileClock(match)}</span>
         </div>
@@ -2460,6 +2520,7 @@ function MobileCard({
         <div className="m-card-top">
           <MobileFlag match={match} />
           <span className="m-card-league">{match.league || "—"}</span>
+          <LeagueStars league={match.league} rating={match.league_rating} />
           <span className="m-card-min">{mobileClock(match)}</span>
           <button
             type="button"
@@ -3601,6 +3662,7 @@ export function App() {
                     league={m.league}
                     countryCode={m.country_code}
                     countryLogo={m.country_logo}
+                    rating={m.league_rating}
                   />
                   <ScoreCell score={m.score} flash={celebrating ? flash : null} />
                   <td className="col-match">

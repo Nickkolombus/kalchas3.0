@@ -3475,3 +3475,37 @@ body {
   opacity: 0.4;
   cursor: default;
 }
+
+/* League stars: above the flag for a league whose alerts landed 80%+ of the
+   time in the last 30 days (5 from 95%, 4 from 90%). Unrated: nothing. */
+.league-stars-anchor {
+  display: inline-flex;
+  width: auto;
+  margin: 0 auto;
+  cursor: default;
+}
+
+.league-stars {
+  font-size: 0.66rem;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  color: rgb(var(--pin-rgb));
+  white-space: nowrap;
+}
+
+.hover-card.hover-card-league {
+  min-width: 15rem;
+  max-width: 19rem;
+  text-align: left;
+  border-top: 2px solid rgb(var(--pin-rgb));
+}
+
+.hover-card-league .hover-body {
+  font-family: var(--font-body);
+}
+
+.hover-card-league .league-stars-big {
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+}

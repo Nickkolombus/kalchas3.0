@@ -242,6 +242,9 @@ class Scanner:
     """Whether the cooldown memory has been rebuilt from recent alerts since start."""
     _odds_by_match: dict[str, dict[str, float]] = field(default_factory=dict)
     _odds_fetched_at: float = 0.0
+    _league_ratings: Any = None
+    """`kalchas_core.league_rating.RatingCache`, made on first use: the league's
+    stars, stamped on each alert for the Telegram league line."""
     _live_odds_by_match: dict[str, dict] = field(default_factory=dict)
     """match id -> live 1X2 from the latest feed snapshot only, each line
     stamped ``fetched_at`` (UTC ISO) and, when the feed has a clock, ``minute``.
@@ -280,6 +283,21 @@ class Scanner:
     def _refresh_odds_cache(self) -> None:
         self._refresh_kickoff_odds_cache()
         self._refresh_live_odds_cache()
+
+    def _league_rating(self, country: str | None, league: str | None) -> dict | None:
+        """The league's star rating (last 30 days), or None when unrated."""
+        dsn = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
+        if not dsn or not league:
+            return None
+        if self._league_ratings is None:
+            from kalchas_core.league_rating import RatingCache
+            from kalchas_db.alerts import league_rating_rows_sync
+
+            self._league_ratings = RatingCache(
+                lambda since: league_rating_rows_sync(dsn, since=since)
+            )
+        rating = self._league_ratings.get(country, league)
+        return rating.as_dict() if rating is not None else None
 
     def _refresh_kickoff_odds_cache(self) -> None:
         now = time.monotonic()
@@ -971,6 +989,9 @@ class Scanner:
             }
             if goal_odds:
                 payload["live_goal_odds"] = goal_odds
+            league_rating = self._league_rating(match.country_name, match.league_name)
+            if league_rating:
+                payload["league_rating"] = league_rating
             market = self.markets.get(cand.strategy_slot, MARKET_GOAL)
             payload["market"] = market
             if cand.strategy_slot in self.silent_slots:

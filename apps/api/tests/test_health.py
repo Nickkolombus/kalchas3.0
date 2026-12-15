@@ -1050,3 +1050,50 @@ def test_pi1_and_comeback_cells_stay_off_public_rows() -> None:
     cell = {"teams": {"home": {"value": 1}, "away": {"value": 2}}, "threshold": 1}
     blocks = _strategy_blocks({"kscore": cell, "pi1": cell, "comeback": cell})
     assert list(blocks) == ["kscore"]
+
+
+def test_live_rows_carry_league_stars(monkeypatch) -> None:
+    import sys
+
+    import kalchas_db.alerts
+    from kalchas_api.app import LiveMatchRow, _attach_league_ratings
+
+    rows = [
+        {
+            "country": "Thailand",
+            "league": "Thai League 1",
+            "match_id": str(i),
+            "landed": a,
+            "settled": b,
+        }
+        for i, (a, b) in enumerate([(3, 3), (2, 3), (3, 3), (2, 2)])
+    ]
+    monkeypatch.setattr(kalchas_db.alerts, "league_rating_rows_sync", lambda dsn, since: rows)
+    # kalchas_api.app is also the FastAPI object's name, so reach the module itself.
+    monkeypatch.setattr(sys.modules["kalchas_api.app"], "_league_ratings", None)
+    thai = LiveMatchRow(
+        match_id="1",
+        home_team="Buriram",
+        away_team="Port",
+        minute=30,
+        score="0-0",
+        league="Thai League 1",
+        country_name="Thailand",
+    )
+    other = LiveMatchRow(
+        match_id="2",
+        home_team="A",
+        away_team="B",
+        minute=30,
+        score="0-0",
+        league="League One",
+        country_name="England",
+    )
+    _attach_league_ratings("dsn", [thai, other])
+    assert thai.league_rating is not None
+    assert (thai.league_rating.stars, thai.league_rating.pct, thai.league_rating.matches) == (
+        4,
+        91,
+        4,
+    )
+    assert other.league_rating is None

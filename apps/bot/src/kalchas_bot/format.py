@@ -82,7 +82,7 @@ def format_alert_html(
         return format_comeback_html(row, with_score=with_score, compact=compact)
     short = _esc(short_label_for(key))
     name = _esc(ALERT_NAMES.get(key) or short)
-    league = _esc(payload.get("league") or "")
+    league = league_label(payload)
     minute = _minute(row.get("minute"))
     side = _trigger_side(row, payload)
     trigger = _trigger_name(side, home, away)
@@ -127,7 +127,7 @@ def format_comeback_html(
     payload = _payload(row.get("payload"))
     home = _esc(row.get("home_team"))
     away = _esc(row.get("away_team"))
-    league = _esc(payload.get("league") or "")
+    league = league_label(payload)
     side = _trigger_side(row, payload)
     team = _trigger_name(side, home, away)
     versus = _versus_line(
@@ -247,7 +247,7 @@ def format_joint_html(
     payload = _merged_payload(ordered)
     home = _esc(first.get("home_team"))
     away = _esc(first.get("away_team"))
-    league = _esc(payload.get("league") or "")
+    league = league_label(payload)
     minute = _minute(first.get("minute"))
     sides = {_trigger_side(row, _payload(row.get("payload"))) for row in ordered}
     sides.discard("")
@@ -760,6 +760,19 @@ def _payload(raw: object) -> Mapping[str, Any]:
     if isinstance(raw, Mapping):
         return raw
     return {}
+
+
+def league_label(payload: Mapping[str, Any]) -> str:
+    """League name, HTML-safe, with its star rating when the league has one:
+    "Thai League 1 ★★★★" (the scanner stamps ``league_rating`` on the alert)."""
+    league = _esc(payload.get("league") or "")
+    rating = payload.get("league_rating")
+    stars = rating.get("stars") if isinstance(rating, Mapping) else 0
+    try:
+        stars = max(0, min(5, int(stars or 0)))
+    except (TypeError, ValueError):
+        stars = 0
+    return f"{league} {'★' * stars}" if league and stars else league
 
 
 def _esc(value: object) -> str:
